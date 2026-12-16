@@ -40,14 +40,48 @@
       </div>
     </header>
 
+    <!-- Escaparate VS: J1 contra CPU con sprites de cuerpo completo -->
+    <div class="vs-stage">
+      <div class="vs-panel p1 empty" id="vs-p1" data-slot="p1">
+        <img id="vs-p1-img" class="vs-sprite" alt="" draggable="false" />
+        <div class="vs-info">
+          <span class="vs-slot-tag">J1</span>
+          <span id="vs-p1-name" class="vs-name">ELIGE LUCHADOR</span>
+          <span id="vs-p1-nick" class="vs-nick"></span>
+          <span id="vs-p1-special" class="vs-special"></span>
+          <div class="vs-stats">
+            <div class="stat"><label>VIDA</label><div class="stat-bar"><div id="vs-p1-hp" class="stat-fill hp"></div></div></div>
+            <div class="stat"><label>VEL.</label><div class="stat-bar"><div id="vs-p1-vel" class="stat-fill vel"></div></div></div>
+            <div class="stat"><label>PODER</label><div class="stat-bar"><div id="vs-p1-pow" class="stat-fill pow"></div></div></div>
+          </div>
+        </div>
+        <button class="btn-change" data-slot="p1">CAMBIAR</button>
+      </div>
+
+      <div class="vs-center"><span class="vs-big">VS</span></div>
+
+      <div class="vs-panel p2 empty" id="vs-p2" data-slot="p2">
+        <img id="vs-p2-img" class="vs-sprite" alt="" draggable="false" />
+        <div class="vs-info">
+          <span class="vs-slot-tag">CPU</span>
+          <span id="vs-p2-name" class="vs-name">ELIGE RIVAL</span>
+          <span id="vs-p2-nick" class="vs-nick"></span>
+          <span id="vs-p2-special" class="vs-special"></span>
+          <div class="vs-stats">
+            <div class="stat"><label>VIDA</label><div class="stat-bar"><div id="vs-p2-hp" class="stat-fill hp"></div></div></div>
+            <div class="stat"><label>VEL.</label><div class="stat-bar"><div id="vs-p2-vel" class="stat-fill vel"></div></div></div>
+            <div class="stat"><label>PODER</label><div class="stat-bar"><div id="vs-p2-pow" class="stat-fill pow"></div></div></div>
+          </div>
+        </div>
+        <button class="btn-change" data-slot="p2">CAMBIAR</button>
+      </div>
+    </div>
+
+    <!-- Plantel 5x2 -->
     <div id="roster-grid" class="roster-grid"></div>
 
     <div class="select-footer">
-      <div class="selected-preview">
-        <span id="p1-label" class="tag-p1">J1: ---</span>
-        <span class="vs-badge">VS</span>
-        <span id="p2-label" class="tag-p2">CPU: ---</span>
-      </div>
+      <span id="select-hint" class="select-hint"></span>
       <div class="footer-btns">
         <button id="btn-random" class="btn-secondary">ALEATORIO</button>
         <button id="btn-start-fight" class="btn-primary" disabled>¡A LUCHAR!</button>

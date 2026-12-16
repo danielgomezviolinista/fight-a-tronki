@@ -5,61 +5,61 @@ const CHARACTERS = [
   {
     id: "foto1", idx: 1, name: "Luis", nickname: "El Geógrafo",
     image: "assets/foto1.png", accentColor: "#70e000",
-    maxHp: 110, speed: 5.5, power: 1.08,
+    maxHp: 190, speed: 5.5, power: 1.08,
     specialName: "CABEZAZO METEORO", specialType: "meteor_headbutt"
   },
   {
     id: "foto2", idx: 2, name: "Sergio", nickname: "El Africano",
     image: "assets/foto2.png", accentColor: "#00b4d8",
-    maxHp: 105, speed: 6.0, power: 1.0,
+    maxHp: 185, speed: 6.0, power: 1.0,
     specialName: "ARPÓN DE PESCA", specialType: "harpoon"
   },
   {
     id: "foto3", idx: 3, name: "Álvaro", nickname: "El Casado",
     image: "assets/foto3.png", accentColor: "#ffd166",
-    maxHp: 105, speed: 5.7, power: 1.0,
+    maxHp: 185, speed: 5.7, power: 1.0,
     specialName: "ANILLO DE BODAS", specialType: "wedding_ring"
   },
   {
     id: "foto4", idx: 4, name: "Chino", nickname: "El Asiático",
     image: "assets/foto4.png", accentColor: "#e63946",
-    maxHp: 115, speed: 5.3, power: 1.12,
+    maxHp: 210, speed: 5.3, power: 1.12,
     specialName: "ARIETE SAMURÁI", specialType: "battering_ram"
   },
   {
     id: "foto5", idx: 5, name: "Dani", nickname: "El Prisas",
     image: "assets/foto5.png", accentColor: "#2ec4b6",
-    maxHp: 100, speed: 7.0, power: 0.96,
+    maxHp: 175, speed: 7.0, power: 0.96,
     specialName: "HUIR RÁPIDO", specialType: "speed_escape"
   },
   {
     id: "foto6", idx: 6, name: "Lucas", nickname: "El Amasador",
     image: "assets/foto6.png", accentColor: "#f4a261",
-    maxHp: 118, speed: 5.1, power: 1.15,
+    maxHp: 215, speed: 5.1, power: 1.15,
     specialName: "BARRA DE PAN", specialType: "baguette_slam"
   },
   {
     id: "foto7", idx: 7, name: "Javier", nickname: "El Sereno",
     image: "assets/foto7.png", accentColor: "#90e0ef",
-    maxHp: 110, speed: 5.4, power: 1.05,
+    maxHp: 190, speed: 5.4, power: 1.05,
     specialName: "GRITO DEVASTADOR", specialType: "sonic_scream"
   },
   {
     id: "foto8", idx: 8, name: "El Diego", nickname: "El Dibujos",
     image: "assets/foto8.png", accentColor: "#ff595e",
-    maxHp: 100, speed: 6.2, power: 0.98,
+    maxHp: 175, speed: 6.2, power: 0.98,
     specialName: "LLUVIA DE DIBUJOS", specialType: "throw_drawings"
   },
   {
     id: "foto9", idx: 9, name: "El Diego", nickname: "El Rápido",
     image: "assets/foto9.png", accentColor: "#c9ada7",
-    maxHp: 105, speed: 5.8, power: 0.97,
+    maxHp: 185, speed: 5.8, power: 0.97,
     specialName: "ABURRIR AL RIVAL", specialType: "bore_opponent"
   },
   {
     id: "foto10", idx: 10, name: "Jorge", nickname: "El Progre",
     image: "assets/foto10.png", accentColor: "#ffca3a",
-    maxHp: 105, speed: 6.1, power: 1.0,
+    maxHp: 185, speed: 6.1, power: 1.0,
     specialName: "LLUVIA DE PLÁTANOS", specialType: "throw_bananas"
   }
 ];
@@ -89,6 +89,11 @@ const AudioManager = (() => {
   const sfxBuffers = {};
   const bgmElements = {};
   const bgmAvailable = {};
+  const BGM_VOL = 0.34;
+  const DUCK_LEVEL = 0.12 / 0.34; // la música baja al 12% mientras habla el narrador
+  let bgmDuck = 1;
+  let duckAnim = null, duckTimer = null, duckUntil = 0;
+  let crowdAudio = null, crowdAvailable = false, crowdFade = null, crowdStopTimer = null;
   const SFX_NAMES = [
     "punch", "kick", "heavy", "block", "super_flash", "ko",
     "special_1", "special_2", "special_3", "special_4", "special_5",
@@ -113,7 +118,7 @@ const AudioManager = (() => {
     ["bgm_menu", "bgm_fight"].forEach((key) => {
       const audio = new Audio(`assets/audio/${key}.mp3`);
       audio.loop = true;
-      audio.volume = 0.34;
+      audio.volume = BGM_VOL * bgmDuck;
       audio.addEventListener("canplaythrough", () => {
         bgmAvailable[key] = true;
         bgmElements[key] = audio;
@@ -124,6 +129,13 @@ const AudioManager = (() => {
       }, { once: true });
       audio.addEventListener("error", () => { bgmAvailable[key] = false; }, { once: true });
     });
+
+    // Público real (vítores de estadio). Si no existe el MP3, el público queda desactivado.
+    const crowd = new Audio("assets/audio/crowd.mp3");
+    crowd.loop = true;
+    crowd.volume = 0;
+    crowd.addEventListener("canplaythrough", () => { crowdAvailable = true; crowdAudio = crowd; }, { once: true });
+    crowd.addEventListener("error", () => { crowdAvailable = false; }, { once: true });
 
     // Cargar SFX reales si existen
     SFX_NAMES.forEach((name) => {
@@ -180,7 +192,7 @@ const AudioManager = (() => {
       const o = ctx.createOscillator(), g = ctx.createGain();
       o.frequency.setValueAtTime(125, now);
       o.frequency.exponentialRampToValueAtTime(36, now + 0.11);
-      g.gain.setValueAtTime(0.22, now);
+      g.gain.setValueAtTime(0.22 * bgmDuck, now);
       g.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
       o.connect(g); g.connect(ctx.destination);
       o.start(now); o.stop(now + 0.13);
@@ -191,7 +203,7 @@ const AudioManager = (() => {
       const n = ctx.createBufferSource(); n.buffer = noiseBuf;
       const f = ctx.createBiquadFilter(); f.type = "highpass"; f.frequency.value = 1100;
       const g = ctx.createGain();
-      g.gain.setValueAtTime(0.11, now);
+      g.gain.setValueAtTime(0.11 * bgmDuck, now);
       g.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
       n.connect(f); f.connect(g); g.connect(ctx.destination);
       n.start(now); n.stop(now + 0.1);
@@ -202,7 +214,7 @@ const AudioManager = (() => {
       const o = ctx.createOscillator(), f = ctx.createBiquadFilter(), g = ctx.createGain();
       o.type = "sawtooth"; o.frequency.value = bassFreq;
       f.type = "lowpass"; f.frequency.value = 420;
-      g.gain.setValueAtTime(0.11, now);
+      g.gain.setValueAtTime(0.11 * bgmDuck, now);
       g.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
       o.connect(f); f.connect(g); g.connect(ctx.destination);
       o.start(now); o.stop(now + 0.19);
@@ -213,7 +225,7 @@ const AudioManager = (() => {
       const o = ctx.createOscillator(), g = ctx.createGain();
       o.type = currentMode === "fight" ? "square" : "triangle";
       o.frequency.value = leadFreq;
-      g.gain.setValueAtTime(0.045, now);
+      g.gain.setValueAtTime(0.045 * bgmDuck, now);
       g.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
       o.connect(g); g.connect(ctx.destination);
       o.start(now); o.stop(now + 0.17);
@@ -243,7 +255,7 @@ const AudioManager = (() => {
     document.querySelectorAll("#btn-mute-select, #btn-mute-fight").forEach((b) => {
       b.textContent = muted ? "🔇" : "🔊";
     });
-    if (muted) { stopSynthBGM(); stopRealBGM(); }
+    if (muted) { stopSynthBGM(); stopRealBGM(); stopVoices(); }
     else setBGM(currentMode || "menu");
   }
 
@@ -350,8 +362,8 @@ const AudioManager = (() => {
   }
 
   // ---------- NARRADOR: voces pre-generadas + bus de megafonía de estadio ----------
-  const VOICE_NAMES = ["versus", "round_1", "round_2", "round_final", "ko"];
-  for (let i = 1; i <= 10; i++) VOICE_NAMES.push(`intro_${i}`, `super_${i}`, `winner_${i}`);
+  const VOICE_NAMES = ["intro_p1", "intro_p2", "fight_start", "round_2", "round_final", "ko"];
+  for (let i = 1; i <= 10; i++) VOICE_NAMES.push(`fighter_${i}`, `super_${i}`, `winner_${i}`);
   const voiceRaw = {};      // ArrayBuffers descargados antes de desbloquear el audio
   const voiceBuffers = {};  // AudioBuffers decodificados
   let voiceBus = null;
@@ -389,24 +401,67 @@ const AudioManager = (() => {
     return ir;
   }
 
+  // Saturación cálida sutil (voz gritada al micro)
+  function makeWarmCurve(amount) {
+    const n = 1024, curve = new Float32Array(n);
+    const norm = Math.tanh(amount);
+    for (let i = 0; i < n; i++) {
+      const x = (i / (n - 1)) * 2 - 1;
+      curve[i] = Math.tanh(x * amount) / norm;
+    }
+    return curve;
+  }
+
+  // Micro de estadio: pasa-altos -> presencia -> saturación -> compresor -> eco corto + reverb ligera
   function buildVoiceBus() {
     if (voiceBus) return;
     const input = ctx.createGain();
     input.gain.value = 1.0;
     const hp = ctx.createBiquadFilter(); hp.type = "highpass"; hp.frequency.value = 180;
     const presence = ctx.createBiquadFilter(); presence.type = "peaking";
-    presence.frequency.value = 2600; presence.Q.value = 0.9; presence.gain.value = 5;
+    presence.frequency.value = 3000; presence.Q.value = 1.0; presence.gain.value = 8;
+    const shaper = ctx.createWaveShaper(); shaper.curve = makeWarmCurve(1.8); shaper.oversample = "2x";
     const comp = ctx.createDynamicsCompressor();
-    comp.threshold.value = -20; comp.knee.value = 14; comp.ratio.value = 7;
-    comp.attack.value = 0.004; comp.release.value = 0.22;
-    const dry = ctx.createGain(); dry.gain.value = 0.82;
-    const wet = ctx.createGain(); wet.gain.value = 0.38;
-    const conv = ctx.createConvolver();
-    conv.buffer = buildImpulseResponse(2.6, 3.2);
-    input.connect(hp); hp.connect(presence); presence.connect(comp);
+    comp.threshold.value = -24; comp.knee.value = 8; comp.ratio.value = 10;
+    comp.attack.value = 0.003; comp.release.value = 0.2;
+    const dry = ctx.createGain(); dry.gain.value = 0.9;
+    const delay = ctx.createDelay(0.5); delay.delayTime.value = 0.095;
+    const fb = ctx.createGain(); fb.gain.value = 0.22;
+    const dlp = ctx.createBiquadFilter(); dlp.type = "lowpass"; dlp.frequency.value = 2400;
+    const dmix = ctx.createGain(); dmix.gain.value = 0.3;
+    const conv = ctx.createConvolver(); conv.buffer = buildImpulseResponse(1.3, 4.0);
+    const wet = ctx.createGain(); wet.gain.value = 0.16;
+
+    input.connect(hp); hp.connect(presence); presence.connect(shaper); shaper.connect(comp);
     comp.connect(dry); dry.connect(ctx.destination);
+    comp.connect(delay); delay.connect(dlp); dlp.connect(fb); fb.connect(delay);
+    dlp.connect(dmix); dmix.connect(ctx.destination);
     comp.connect(conv); conv.connect(wet); wet.connect(ctx.destination);
     voiceBus = input;
+  }
+
+  // ---------- Auto-ducking de la música mientras habla el narrador ----------
+  function applyBgmVolume() {
+    Object.values(bgmElements).forEach((a) => { a.volume = BGM_VOL * bgmDuck; });
+  }
+
+  function rampDuck(target, ms) {
+    if (duckAnim) clearInterval(duckAnim);
+    const start = bgmDuck, t0 = performance.now();
+    duckAnim = setInterval(() => {
+      const k = Math.min(1, (performance.now() - t0) / ms);
+      bgmDuck = start + (target - start) * k;
+      applyBgmVolume();
+      if (k >= 1) { clearInterval(duckAnim); duckAnim = null; }
+    }, 30);
+  }
+
+  function duckBGM(ms) {
+    const until = performance.now() + ms + 120;
+    if (until > duckUntil) duckUntil = until;
+    rampDuck(DUCK_LEVEL, 150);
+    if (duckTimer) clearTimeout(duckTimer);
+    duckTimer = setTimeout(() => { duckTimer = null; rampDuck(1, 450); }, Math.max(0, duckUntil - performance.now()));
   }
 
   function estimateSpeechMs(text) { return 700 + text.length * 62; }
@@ -424,15 +479,26 @@ const AudioManager = (() => {
       src.start();
       activeVoices.push(src);
       src.onended = () => { activeVoices = activeVoices.filter((v) => v !== src); };
-      return Math.round(buf.duration * 1000);
+      const ms = Math.round(buf.duration * 1000);
+      duckBGM(ms);
+      return ms;
     }
-    if (fallbackText) { announce(fallbackText); return estimateSpeechMs(fallbackText); }
+    if (fallbackText) {
+      announce(fallbackText);
+      const ms = estimateSpeechMs(fallbackText);
+      duckBGM(ms);
+      return ms;
+    }
     return 0;
   }
 
   function stopVoices() {
     activeVoices.forEach((v) => { try { v.stop(); } catch (_) {} });
     activeVoices = [];
+    stopCrowd();
+    if (duckTimer) { clearTimeout(duckTimer); duckTimer = null; }
+    duckUntil = 0;
+    rampDuck(1, 300);
     if ("speechSynthesis" in window) { try { window.speechSynthesis.cancel(); } catch (_) {} }
   }
 
@@ -461,33 +527,65 @@ const AudioManager = (() => {
     }
   }
 
-  // Rugido de público: capas de ruido filtrado con oleaje
-  function playCrowd(intensity = 0.6, seconds = 2.4) {
+  // ---------- Público real (MP3 limpio) con fade-in/out; sin MP3 no hay público ----------
+  function fadeCrowd(target, ms, onDone) {
+    if (!crowdAudio) return;
+    if (crowdFade) clearInterval(crowdFade);
+    const a = crowdAudio, start = a.volume, t0 = performance.now();
+    crowdFade = setInterval(() => {
+      const k = Math.min(1, (performance.now() - t0) / ms);
+      a.volume = Math.max(0, Math.min(1, start + (target - start) * k));
+      if (k >= 1) { clearInterval(crowdFade); crowdFade = null; if (onDone) onDone(); }
+    }, 30);
+  }
+
+  function playCrowd(seconds = 2.4) {
+    if (muted || !crowdAvailable || !crowdAudio) return;
+    const a = crowdAudio;
+    if (crowdStopTimer) { clearTimeout(crowdStopTimer); crowdStopTimer = null; }
+    if (a.paused) {
+      try { a.currentTime = 0; } catch (_) {}
+      a.volume = 0;
+      a.play().catch(() => {});
+    }
+    fadeCrowd(0.22, 450);
+    crowdStopTimer = setTimeout(() => {
+      crowdStopTimer = null;
+      fadeCrowd(0, 800, () => a.pause());
+    }, Math.max(300, seconds * 1000 - 800));
+  }
+
+  function stopCrowd() {
+    if (crowdStopTimer) { clearTimeout(crowdStopTimer); crowdStopTimer = null; }
+    if (crowdAudio && !crowdAudio.paused) fadeCrowd(0, 250, () => crowdAudio.pause());
+  }
+
+  // Golpe de subgrave dramático al presentar a cada luchador
+  function playSubHit() {
     if (muted) return;
     ensureCtx();
-    const out = voiceBus || ctx.destination;
     const t0 = ctx.currentTime;
-    [[850, 0.7, 1.0], [320, 0.5, 0.6], [1900, 1.2, 0.35]].forEach(([freq, q, mix]) => {
-      const n = ctx.createBufferSource(); n.buffer = noiseBuf; n.loop = true;
-      const f = ctx.createBiquadFilter(); f.type = "bandpass"; f.frequency.value = freq; f.Q.value = q;
-      const g = ctx.createGain();
-      const peak = 0.22 * intensity * mix;
-      g.gain.setValueAtTime(0.0001, t0);
-      g.gain.exponentialRampToValueAtTime(peak, t0 + 0.35);
-      g.gain.setValueAtTime(peak, t0 + seconds * 0.45);
-      g.gain.exponentialRampToValueAtTime(0.0001, t0 + seconds);
-      const lfo = ctx.createOscillator(), lg = ctx.createGain();
-      lfo.frequency.value = 2.3 + Math.random() * 2; lg.gain.value = peak * 0.35;
-      lfo.connect(lg); lg.connect(g.gain);
-      n.connect(f); f.connect(g); g.connect(out);
-      n.start(t0); n.stop(t0 + seconds + 0.05);
-      lfo.start(t0); lfo.stop(t0 + seconds + 0.05);
-    });
+    const o = ctx.createOscillator(), g = ctx.createGain();
+    o.type = "sine";
+    o.frequency.setValueAtTime(90, t0);
+    o.frequency.exponentialRampToValueAtTime(28, t0 + 0.55);
+    g.gain.setValueAtTime(0.0001, t0);
+    g.gain.exponentialRampToValueAtTime(0.7, t0 + 0.012);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.9);
+    o.connect(g); g.connect(ctx.destination);
+    o.start(t0); o.stop(t0 + 0.95);
+    const n = ctx.createBufferSource(); n.buffer = noiseBuf;
+    const f = ctx.createBiquadFilter(); f.type = "lowpass"; f.frequency.value = 500;
+    const ng = ctx.createGain();
+    ng.gain.setValueAtTime(0.35, t0);
+    ng.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.12);
+    n.connect(f); f.connect(ng); ng.connect(ctx.destination);
+    n.start(t0); n.stop(t0 + 0.14);
   }
 
   prefetchVoices();
 
-  return { unlock, setBGM, toggleMute, playSFX, announce, playVoice, stopVoices, playBell, playCrowd };
+  return { unlock, setBGM, toggleMute, playSFX, announce, playVoice, stopVoices, playBell, playCrowd, playSubHit };
 })();
 
 window.addEventListener("pointerdown", () => AudioManager.unlock(), { once: true });
@@ -602,9 +700,10 @@ function clearMatchTimers() {
 // =========================================================
 const rosterGrid = document.getElementById("roster-grid");
 const btnStart = document.getElementById("btn-start-fight");
-const p1Label = document.getElementById("p1-label");
-const p2Label = document.getElementById("p2-label");
 const subtitle = document.getElementById("select-subtitle");
+const canHover = !!(window.matchMedia && window.matchMedia("(hover: hover) and (pointer: fine)").matches);
+const STAT_MAX = { hp: 215, speed: 7.0, power: 1.15 };
+let changeSlot = null; // ranura marcada con CAMBIAR (o tocando su panel)
 
 document.querySelectorAll(".diff-btn").forEach((btn) => {
   btn.addEventListener("click", () => {
@@ -614,11 +713,83 @@ document.querySelectorAll(".diff-btn").forEach((btn) => {
   });
 });
 
+document.getElementById("select-hint").textContent = canHover
+  ? "Pasa el ratón para previsualizar · CAMBIAR o pulsa un panel para sustituir"
+  : "Toca un luchador para colocarlo · Toca su panel para cambiarlo";
+
+// Ranura que recibirá el siguiente luchador elegido o previsualizado
+function activeSlot() {
+  if (changeSlot) return changeSlot;
+  if (!selectedP1) return "p1";
+  if (!selectedP2) return "p2";
+  return "p2";
+}
+
+function renderVsPanel(slot, char, preview = false) {
+  const panel = document.getElementById(`vs-${slot}`);
+  const img = document.getElementById(`vs-${slot}-img`);
+  panel.classList.toggle("empty", !char);
+  panel.classList.toggle("filled", !!char && !preview);
+  panel.classList.toggle("preview", !!char && preview);
+  panel.classList.toggle("awaiting", changeSlot === slot || (!char && activeSlot() === slot));
+
+  if (!char) {
+    img.removeAttribute("src");
+    panel.style.setProperty("--accent-rgb", slot === "p1" ? "0, 180, 216" : "230, 57, 70");
+    document.getElementById(`vs-${slot}-name`).textContent = slot === "p1" ? "ELIGE LUCHADOR" : "ELIGE RIVAL";
+    document.getElementById(`vs-${slot}-nick`).textContent = "";
+    document.getElementById(`vs-${slot}-special`).textContent = "";
+    ["hp", "vel", "pow"].forEach((k) => { document.getElementById(`vs-${slot}-${k}`).style.width = "0%"; });
+    return;
+  }
+
+  const [r, g, b] = hexToRgb(char.accentColor);
+  panel.style.setProperty("--accent-rgb", `${r}, ${g}, ${b}`);
+  if (img.getAttribute("src") !== char.image) img.src = char.image;
+  document.getElementById(`vs-${slot}-name`).textContent = char.name.toUpperCase();
+  document.getElementById(`vs-${slot}-nick`).textContent = `"${char.nickname}"`;
+  document.getElementById(`vs-${slot}-special`).textContent = `★ ${char.specialName}`;
+  document.getElementById(`vs-${slot}-hp`).style.width = `${Math.min(100, (char.maxHp / STAT_MAX.hp) * 100)}%`;
+  document.getElementById(`vs-${slot}-vel`).style.width = `${Math.min(100, (char.speed / STAT_MAX.speed) * 100)}%`;
+  document.getElementById(`vs-${slot}-pow`).style.width = `${Math.min(100, (char.power / STAT_MAX.power) * 100)}%`;
+}
+
+function refreshVsPanels() {
+  renderVsPanel("p1", selectedP1);
+  renderVsPanel("p2", selectedP2);
+}
+
+// Vista previa en directo (PC): la figura grande de la ranura activa cambia al pasar el ratón
+function previewChar(char) {
+  if (!char) { refreshVsPanels(); return; }
+  renderVsPanel(activeSlot(), char, true);
+}
+
+function pickChar(char) {
+  const slot = activeSlot();
+  if (slot === "p1") selectedP1 = char; else selectedP2 = char;
+  changeSlot = null;
+  subtitle.textContent = !selectedP1 ? "ELIGE A TU LUCHADOR (J1)"
+    : !selectedP2 ? "AHORA ELIGE AL RIVAL (CPU)"
+    : "¡PULSA «¡A LUCHAR!» PARA EMPEZAR!";
+  updateSelectUI();
+}
+
+function requestChange(slot) {
+  if ((slot === "p1" && !selectedP1) || (slot === "p2" && !selectedP2)) return;
+  changeSlot = changeSlot === slot ? null : slot;
+  subtitle.textContent = !changeSlot ? "¡PULSA «¡A LUCHAR!» PARA EMPEZAR!"
+    : slot === "p1" ? "ELIGE AL NUEVO J1" : "ELIGE AL NUEVO RIVAL (CPU)";
+  updateSelectUI();
+}
+
 function renderRoster() {
   rosterGrid.innerHTML = "";
   CHARACTERS.forEach((char) => {
     const card = document.createElement("div");
     card.className = "char-card";
+    const [r, g, b] = hexToRgb(char.accentColor);
+    card.style.setProperty("--accent-rgb", `${r}, ${g}, ${b}`);
     if (selectedP1?.id === char.id) card.classList.add("selected-p1");
     if (selectedP2?.id === char.id) card.classList.add("selected-p2");
 
@@ -626,47 +797,47 @@ function renderRoster() {
     avatar.className = "char-avatar";
     avatar.src = char.image;
     avatar.alt = char.name;
+    avatar.draggable = false;
     avatar.onerror = () => {
       avatar.src = "data:image/svg+xml;utf8," + encodeURIComponent(
-        `<svg xmlns="http://www.w3.org/2000/svg" width="80" height="80">
-          <rect width="80" height="80" fill="${char.accentColor}"/>
+        `<svg xmlns="http://www.w3.org/2000/svg" width="60" height="80">
+          <rect width="60" height="80" rx="8" fill="${char.accentColor}"/>
           <text x="50%" y="58%" font-size="30" text-anchor="middle" fill="#111" font-family="sans-serif" font-weight="bold">${char.name[0]}</text>
         </svg>`
       );
     };
 
     card.innerHTML = `
-      <div class="char-name">${char.name}</div>
-      <div class="char-nick">"${char.nickname}"</div>
-      <div class="char-special">★ ${char.specialName}</div>
+      <div class="char-text">
+        <div class="char-name">${char.name}</div>
+        <div class="char-nick">"${char.nickname}"</div>
+        <div class="char-special">★ ${char.specialName}</div>
+      </div>
     `;
     card.prepend(avatar);
 
-    card.addEventListener("click", () => {
-      if (!selectedP1) {
-        selectedP1 = char;
-        subtitle.textContent = "AHORA ELIGE AL RIVAL (CPU)";
-      } else if (!selectedP2) {
-        selectedP2 = char;
-        subtitle.textContent = "¡PULSA «¡A LUCHAR!» PARA EMPEZAR!";
-      } else {
-        selectedP1 = char;
-        selectedP2 = null;
-        subtitle.textContent = "AHORA ELIGE AL RIVAL (CPU)";
-      }
-      updateSelectUI();
-    });
+    card.addEventListener("click", () => pickChar(char));
+    if (canHover) {
+      card.addEventListener("mouseenter", () => previewChar(char));
+      card.addEventListener("mouseleave", () => previewChar(null));
+    }
 
     rosterGrid.appendChild(card);
   });
 }
 
 function updateSelectUI() {
-  p1Label.textContent = selectedP1 ? `J1: ${selectedP1.name} (${selectedP1.nickname})` : "J1: ---";
-  p2Label.textContent = selectedP2 ? `CPU: ${selectedP2.name} (${selectedP2.nickname})` : "CPU: ---";
   btnStart.disabled = !(selectedP1 && selectedP2);
   renderRoster();
+  refreshVsPanels();
 }
+
+document.querySelectorAll(".btn-change").forEach((b) => {
+  b.addEventListener("click", (e) => { e.stopPropagation(); requestChange(b.dataset.slot); });
+});
+document.querySelectorAll(".vs-panel").forEach((p) => {
+  p.addEventListener("click", () => requestChange(p.dataset.slot));
+});
 
 document.getElementById("btn-random").addEventListener("click", () => {
   const i1 = Math.floor(Math.random() * CHARACTERS.length);
@@ -674,11 +845,14 @@ document.getElementById("btn-random").addEventListener("click", () => {
   while (i2 === i1) i2 = Math.floor(Math.random() * CHARACTERS.length);
   selectedP1 = CHARACTERS[i1];
   selectedP2 = CHARACTERS[i2];
+  changeSlot = null;
   subtitle.textContent = "¡EMPAREJAMIENTO ALEATORIO LISTO!";
   updateSelectUI();
 });
 
 btnStart.addEventListener("click", () => {
+  if (!(selectedP1 && selectedP2)) return;
+  changeSlot = null;
   document.getElementById("select-screen").classList.remove("active");
   document.getElementById("fight-screen").classList.add("active");
   startMatch(selectedP1, selectedP2);
@@ -862,7 +1036,7 @@ class Fighter {
       case "speed_escape": { // Dani: ida y vuelta supersónica + curación +18 HP
         this.stateTimer = 34;
         this.invulnerableTimer = 36;
-        const heal = 18;
+        const heal = 28;
         this.hp = Math.min(this.maxHp, this.hp + heal);
         spawnFloatingText(this.x, this.y - 195, `+${heal} HP`, "#2ec4b6");
         spawnParticles(this.x, this.y - 110, "#2ec4b6", 18);
@@ -1668,17 +1842,17 @@ function startRound() {
   updateHUD();
 
   const isFinal = state.round >= 3;
-  const roundKey = state.round === 1 ? "round_1" : state.round === 2 ? "round_2" : "round_final";
-  const roundText = state.round === 1 ? "¡Ronda uno... a luchar!" : state.round === 2 ? "¡Ronda dos... a luchar!" : "¡Ronda final... todo o nada!";
+  const roundKey = state.round === 1 ? "fight_start" : state.round === 2 ? "round_2" : "round_final";
+  const roundText = state.round === 1 ? "¡Es la hora!... ¡A luchar!" : state.round === 2 ? "¡Segundo asalto!... ¡A luchar!" : "¡Asalto final!... ¡Todo o nada!";
   showAnnouncement(isFinal ? "ROUND FINAL" : `ROUND ${state.round}`, 1300);
-  AudioManager.playVoice(roundKey, roundText);
+  AudioManager.playBell(1);
+  const dv = AudioManager.playVoice(roundKey, roundText) || 1500;
 
   schedule(() => {
     if (!state) return;
     showAnnouncement("¡FIGHT!", 850);
-    AudioManager.playBell(1);
     state.phase = "fight";
-  }, 1450);
+  }, Math.max(1100, Math.min(dv - 350, 2200)));
 }
 
 function handleRoundEnd(winner) {
@@ -1687,9 +1861,9 @@ function handleRoundEnd(winner) {
   winner.roundsWon++;
   updateHUD();
   showAnnouncement("K.O.!", 1800);
-  AudioManager.playVoice("ko", "¡Nocaút brutal!");
+  AudioManager.playVoice("ko", "¡Se acabó!... ¡Nocaút brutal!");
   AudioManager.playBell(3, 0.42);
-  AudioManager.playCrowd(0.95, 3.2);
+  AudioManager.playCrowd(3.2);
   // El K.O. también se saborea en cámara lenta
   state.slowMoTimer = 70;
   state.timeScale = 0.35;
@@ -1703,7 +1877,7 @@ function handleRoundEnd(winner) {
       document.getElementById("winner-sub").textContent = `"${winner.data.nickname}" domina Fight a Tronki`;
       document.getElementById("gameover-overlay").classList.remove("hidden");
       AudioManager.playVoice(`winner_${winner.data.idx}`, `¡Y el ganador es... ${winner.data.name}, ${winner.data.nickname}!`);
-      AudioManager.playCrowd(1, 4);
+      AudioManager.playCrowd(4);
     } else {
       state.round++;
       startRound();
@@ -1947,31 +2121,40 @@ function startPresentation() {
   state.camX = WORLD_W / 2;
   document.getElementById("skip-hint").classList.remove("hidden");
 
-  // 1) Foco sobre J1 + cartel + presentación del narrador + vítores
-  showIntroCard(p1, "left", "EN ESTA ESQUINA");
-  const d1 = AudioManager.playVoice(`intro_${p1.data.idx}`, `¡En esta esquina... ${p1.data.name}, ${p1.data.nickname}!`) || 1800;
-  AudioManager.playCrowd(0.7, Math.max(2.2, d1 / 1000 + 0.6));
+  // 1) "¡En la esquina azul...!" + foco sobre J1 + subgrave + nombre y apodo
+  showIntroCard(p1, "left", "EN LA ESQUINA AZUL");
+  AudioManager.playSubHit();
+  const d1 = AudioManager.playVoice("intro_p1", "¡En la esquina azul!") || 1100;
 
   schedule(() => {
     if (!state || state.phase !== "presentation") return;
-    // 2) La cámara se desliza hasta la CPU: "¡Contra!" + su presentación
-    state.pres.focus = p2;
-    state.pres.spot = 0;
-    showIntroCard(p2, "right", "CONTRA");
-    const dv = AudioManager.playVoice("versus", "¡Contra!") || 700;
+    const dF1 = AudioManager.playVoice(`fighter_${p1.data.idx}`, `¡${p1.data.name}!... ¡${p1.data.nickname}!`) || 1600;
+    AudioManager.playCrowd(dF1 / 1000 + 1.2);
+
     schedule(() => {
       if (!state || state.phase !== "presentation") return;
-      const d2 = AudioManager.playVoice(`intro_${p2.data.idx}`, `¡${p2.data.name}, ${p2.data.nickname}!`) || 1800;
-      AudioManager.playCrowd(0.8, Math.max(2.2, d2 / 1000 + 0.6));
+      // 2) "¡Y frente a él...!" + la cámara se desliza hasta la CPU
+      state.pres.focus = p2;
+      state.pres.spot = 0;
+      showIntroCard(p2, "right", "Y FRENTE A ÉL");
+      AudioManager.playSubHit();
+      const d2 = AudioManager.playVoice("intro_p2", "¡Y frente a él!") || 1100;
+
       schedule(() => {
         if (!state || state.phase !== "presentation") return;
-        // 3) Vuelta al plano general y arranque de la ronda
-        state.pres.focus = null;
-        hideIntroCard();
-        schedule(endPresentation, 650);
-      }, d2 + 350);
-    }, dv + 120);
-  }, d1 + 500);
+        const dF2 = AudioManager.playVoice(`fighter_${p2.data.idx}`, `¡${p2.data.name}!... ¡${p2.data.nickname}!`) || 1600;
+        AudioManager.playCrowd(dF2 / 1000 + 1.2);
+
+        schedule(() => {
+          if (!state || state.phase !== "presentation") return;
+          // 3) Plano general y arranque: campana + "¡ES LA HORA!... ¡A LUCHAR!" (en startRound)
+          state.pres.focus = null;
+          hideIntroCard();
+          schedule(endPresentation, 600);
+        }, dF2 + 400);
+      }, d2 + 150);
+    }, dF1 + 500);
+  }, d1 + 150);
 }
 
 function endPresentation() {
