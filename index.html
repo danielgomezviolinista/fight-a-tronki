@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#0b0d17" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Fight a Tronki" />
+  <link rel="apple-touch-icon" href="assets/icon-512.png" />
+  <title>Fight a Tronki</title>
+  <link rel="manifest" href="manifest.json" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <!-- Aviso para girar el móvil -->
+  <div id="rotate-overlay">
+    <div class="rotate-box">
+      <div class="rotate-icon">📱↻</div>
+      <h2>GIRA EL MÓVIL</h2>
+      <p>Fight a Tronki se juega en formato horizontal.</p>
+    </div>
+  </div>
+
+  <!-- Pantalla de selección de luchadores -->
+  <div id="select-screen" class="screen active">
+    <header class="select-header">
+      <h1>FIGHT A TRONKI</h1>
+      <p id="select-subtitle">ELIGE A TU LUCHADOR (J1)</p>
+    </header>
+
+    <div id="roster-grid" class="roster-grid"></div>
+
+    <div class="select-footer">
+      <div class="selected-preview">
+        <span id="p1-label" class="tag-p1">J1: ---</span>
+        <span class="vs-badge">VS</span>
+        <span id="p2-label" class="tag-p2">CPU: ---</span>
+      </div>
+      <div class="footer-btns">
+        <button id="btn-random" class="btn-secondary">ALEATORIO</button>
+        <button id="btn-start-fight" class="btn-primary" disabled>¡A LUCHAR!</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Pantalla de combate -->
+  <div id="fight-screen" class="screen">
+    <!-- HUD superior -->
+    <div class="hud">
+      <div class="fighter-hud left">
+        <div class="hud-top">
+          <div class="name-block">
+            <span id="hud-p1-name" class="fighter-name">J1</span>
+            <span id="hud-p1-nick" class="fighter-nick"></span>
+          </div>
+          <div class="rounds" id="hud-p1-rounds"></div>
+        </div>
+        <div class="hp-bar-bg">
+          <div id="hud-p1-hp-delay" class="hp-delay"></div>
+          <div id="hud-p1-hp" class="hp-fill"></div>
+        </div>
+        <div class="sp-bar-bg">
+          <div id="hud-p1-sp" class="sp-fill"></div>
+        </div>
+      </div>
+
+      <div class="hud-center">
+        <div class="timer-box">
+          <span id="hud-timer">99</span>
+        </div>
+        <button id="btn-exit-match" class="btn-exit" title="Volver al selector">✕</button>
+      </div>
+
+      <div class="fighter-hud right">
+        <div class="hud-top">
+          <div class="rounds" id="hud-p2-rounds"></div>
+          <div class="name-block right-align">
+            <span id="hud-p2-name" class="fighter-name">CPU</span>
+            <span id="hud-p2-nick" class="fighter-nick"></span>
+          </div>
+        </div>
+        <div class="hp-bar-bg">
+          <div id="hud-p2-hp-delay" class="hp-delay"></div>
+          <div id="hud-p2-hp" class="hp-fill"></div>
+        </div>
+        <div class="sp-bar-bg">
+          <div id="hud-p2-sp" class="sp-fill"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Banner central -->
+    <div id="announcement" class="announcement"></div>
+
+    <!-- Canvas del combate -->
+    <canvas id="game-canvas" width="960" height="540"></canvas>
+
+    <!-- Controles táctiles para móvil -->
+    <div class="touch-controls">
+      <div class="dpad">
+        <button class="ctrl-btn" data-action="left">◀</button>
+        <div class="dpad-mid">
+          <button class="ctrl-btn small" data-action="up">▲</button>
+          <button class="ctrl-btn small" data-action="down">▼</button>
+        </div>
+        <button class="ctrl-btn" data-action="right">▶</button>
+      </div>
+
+      <div class="action-pad">
+        <button class="ctrl-btn btn-punch" data-action="punch">PUÑO</button>
+        <button class="ctrl-btn btn-kick" data-action="kick">PATADA</button>
+        <button class="ctrl-btn btn-block" data-action="block">BLOQ</button>
+        <button id="btn-touch-special" class="ctrl-btn btn-special" data-action="special">SUPER</button>
+      </div>
+    </div>
+
+    <!-- Menú fin de combate -->
+    <div id="gameover-overlay" class="overlay hidden">
+      <h2 id="winner-text">¡VICTORIA!</h2>
+      <p id="winner-sub" class="winner-sub"></p>
+      <div class="overlay-actions">
+        <button id="btn-rematch" class="btn-primary">REVANCHA</button>
+        <button id="btn-back-select" class="btn-secondary">ELEGIR OTROS</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="game.js"></script>
+</body>
+</html>
