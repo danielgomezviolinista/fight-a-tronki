@@ -176,21 +176,24 @@
     <!-- Controles táctiles -->
     <div class="touch-controls">
       <div class="dpad">
-        <button class="ctrl-btn" data-action="left">◀</button>
+        <button class="ctrl-btn dir" data-action="left" aria-label="Izquierda">◀</button>
         <div class="dpad-mid">
-          <button class="ctrl-btn small" data-action="up">▲</button>
-          <button class="ctrl-btn small" data-action="down">▼</button>
+          <button class="ctrl-btn small" data-action="up" aria-label="Saltar">▲</button>
+          <button class="ctrl-btn small" data-action="down" aria-label="Agacharse">▼</button>
         </div>
-        <button class="ctrl-btn" data-action="right">▶</button>
+        <button class="ctrl-btn dir" data-action="right" aria-label="Derecha">▶</button>
       </div>
 
       <div class="action-pad">
-        <button class="ctrl-btn btn-punch" data-action="punch">PUÑO</button>
-        <button class="ctrl-btn btn-kick" data-action="kick">PATADA</button>
-        <button class="ctrl-btn btn-grab" data-action="grab">AGARRE</button>
-        <button class="ctrl-btn btn-dash" data-action="dash">DASH</button>
-        <button class="ctrl-btn btn-block" data-action="block">BLOQ</button>
-        <button id="btn-touch-special" class="ctrl-btn btn-special" data-action="special">SUPER</button>
+        <div class="action-row">
+          <button class="ctrl-btn btn-punch" data-action="punch">PUÑO</button>
+          <button class="ctrl-btn btn-kick" data-action="kick">PATADA</button>
+          <button class="ctrl-btn btn-block" data-action="block">BLOQ</button>
+        </div>
+        <button id="btn-touch-special" class="ctrl-btn btn-special" data-action="special">
+          <span class="super-fill"></span>
+          <span class="super-label">SUPER</span>
+        </button>
       </div>
     </div>
 

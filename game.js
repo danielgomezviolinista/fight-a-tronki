@@ -678,8 +678,7 @@ let activeTimeouts = [];
 
 const input = {
   left: false, right: false, up: false, down: false,
-  punch: false, kick: false, block: false, special: false,
-  dash: false, grab: false
+  punch: false, kick: false, block: false, special: false
 };
 
 function schedule(fn, ms) {
@@ -969,7 +968,7 @@ class Fighter {
     if (type === "kick") {
       this.state = "kick";
       this.stateTimer = 23;
-      this.vx = this.facing * 5;
+      this.vx = this.facing * 6.5;
     } else if (type === "launcher") {
       this.state = "launcher";
       this.stateTimer = 26;
@@ -1122,7 +1121,7 @@ class Fighter {
       return {
         x: this.facing === 1 ? this.x + 12 : this.x - (heavy ? 115 : 102),
         y: this.y - 155, w: heavy ? 105 : 90, h: 65,
-        damage: Math.round((heavy ? 13 : this.punchStep === 2 ? 8 : 6) * this.data.power),
+        damage: Math.round((heavy ? 16 : this.punchStep === 2 ? 11 : 8) * this.data.power),
         knockback: heavy ? 16 : 6,
         launchY: heavy ? -6 : 0,
         unblockable: false,
@@ -1131,17 +1130,17 @@ class Fighter {
     }
     if (this.state === "kick" && this.stateTimer >= 7 && this.stateTimer <= 17) {
       return {
-        x: this.facing === 1 ? this.x + 18 : this.x - 128,
-        y: this.y - 115, w: 110, h: 70,
-        damage: Math.round(12 * this.data.power),
-        knockback: 13, launchY: 0, unblockable: false, sound: "kick"
+        x: this.facing === 1 ? this.x + 18 : this.x - 150,
+        y: this.y - 118, w: 132, h: 74,
+        damage: Math.round(15 * this.data.power),
+        knockback: 15, launchY: 0, unblockable: false, sound: "kick"
       };
     }
     if (this.state === "launcher" && this.stateTimer >= 9 && this.stateTimer <= 20) {
       return {
         x: this.facing === 1 ? this.x + 10 : this.x - 110,
         y: this.y - 175, w: 100, h: 120,
-        damage: Math.round(11 * this.data.power),
+        damage: Math.round(13 * this.data.power),
         knockback: 5, launchY: -17.5, unblockable: false, sound: "heavy"
       };
     }
@@ -1315,11 +1314,6 @@ class Fighter {
       } else if (canAct) {
         if (controls.special && this.sp >= 100) {
           this.startAttack("special", opponent);
-        } else if (controls.dash) {
-          const dir = controls.left ? -1 : controls.right ? 1 : this.facing;
-          this.startDash(dir);
-        } else if (controls.grab || (controls.punch && controls.block)) {
-          this.startAttack("grab", opponent);
         } else if (controls.down && controls.kick && this.y >= FLOOR_Y) {
           this.startAttack("launcher", opponent);
         } else if (controls.punch) {
@@ -1632,7 +1626,7 @@ class Fighter {
 // 7. IA HUMANA Y EQUILIBRADA (CON RETARDO Y VENTANAS DE CASTIGO)
 // =========================================================
 function getCPUControls(cpu, player) {
-  const c = { left: false, right: false, up: false, down: false, punch: false, kick: false, block: false, special: false, dash: false, grab: false };
+  const c = { left: false, right: false, up: false, down: false, punch: false, kick: false, block: false, special: false };
   const cfg = AI_DIFFICULTY[selectedDiff] || AI_DIFFICULTY.normal;
 
   // Guardar historial del jugador para simular tiempo de reacción humano
@@ -1684,10 +1678,9 @@ function getCPUControls(cpu, player) {
     }
   } else if (cpu.aiCooldown === 0) {
     const roll = Math.random();
-    if (roll < 0.45) c.punch = true;
-    else if (roll < 0.72) c.kick = true;
-    else if (roll < 0.82 && selectedDiff !== "easy") c.grab = true;
-    else if (roll < 0.9 && selectedDiff === "hard") { c.down = true; c.kick = true; }
+    if (roll < 0.46) c.punch = true;
+    else if (roll < 0.78) c.kick = true;
+    else if (roll < 0.88 && selectedDiff === "hard") { c.down = true; c.kick = true; }
     else c.block = true;
 
     // Pausa castigable después de atacar para que el jugador pueda contraatacar
@@ -1896,7 +1889,9 @@ function updateHUD() {
   document.getElementById("hud-p1-sp").style.width = `${state.p1.sp}%`;
   document.getElementById("hud-p2-sp").style.width = `${state.p2.sp}%`;
   document.getElementById("hud-timer").textContent = String(state.timer).padStart(2, "0");
-  document.getElementById("btn-touch-special").classList.toggle("ready", state.p1.sp >= 100);
+  const superBtn = document.getElementById("btn-touch-special");
+  superBtn.classList.toggle("ready", state.p1.sp >= 100);
+  superBtn.style.setProperty("--sp", `${Math.round(state.p1.sp)}%`);
 
   if (state.lastP1Rounds !== state.p1.roundsWon) {
     state.lastP1Rounds = state.p1.roundsWon;
@@ -2198,8 +2193,7 @@ function simulateStep() {
   state.p1.update(state.p2, input);
   state.p2.update(state.p1, cpuCtrl);
 
-  input.punch = false; input.kick = false;
-  input.special = false; input.dash = false; input.grab = false;
+  input.punch = false; input.kick = false; input.special = false;
 
   if (state.phase === "fight") {
     checkAttackCollision(state.p1, state.p2);
@@ -2486,46 +2480,38 @@ function loop() {
 }
 
 // =========================================================
-// 10. CONTROLES TÁCTILES Y TECLADO (INCLUYE DOBLE TOQUE DASH)
+// 10. CONTROLES TÁCTILES (MULTI-TOUCH CON POINTER EVENTS) Y TECLADO
 // =========================================================
-let lastDirTap = { dir: null, time: 0 };
-
-function registerDirTap(dir) {
-  const now = performance.now();
-  if (lastDirTap.dir === dir && now - lastDirTap.time < 240) {
-    input.dash = true;
-    lastDirTap.time = 0;
-  } else {
-    lastDirTap = { dir, time: now };
-  }
-}
+const HELD_ACTIONS = ["left", "right", "up", "down", "block"];
 
 document.querySelectorAll(".ctrl-btn").forEach((btn) => {
   const action = btn.dataset.action;
   const press = (e) => {
     e.preventDefault();
+    // Cada dedo tiene su propio pointerId: moverse y atacar a la vez funciona sin interferencias
+    try { btn.setPointerCapture(e.pointerId); } catch (_) {}
     btn.classList.add("pressed");
-    if (action === "left" || action === "right") registerDirTap(action);
     input[action] = true;
   };
   const release = (e) => {
     e.preventDefault();
     btn.classList.remove("pressed");
-    if (["left", "right", "up", "down", "block"].includes(action)) input[action] = false;
+    if (HELD_ACTIONS.includes(action)) input[action] = false;
   };
   btn.addEventListener("pointerdown", press);
   btn.addEventListener("pointerup", release);
   btn.addEventListener("pointercancel", release);
-  btn.addEventListener("pointerleave", release);
+  btn.addEventListener("lostpointercapture", release);
+  btn.addEventListener("contextmenu", (e) => e.preventDefault());
 });
 
+// PC: WASD / Flechas = moverse y saltar · J = Puño · K = Patada · L = Bloquear · Espacio / U = Especial
 const keyMap = {
   ArrowLeft: "left", KeyA: "left",
   ArrowRight: "right", KeyD: "right",
   ArrowUp: "up", KeyW: "up",
   ArrowDown: "down", KeyS: "down",
   KeyJ: "punch", KeyK: "kick", KeyL: "block",
-  KeyI: "grab", ShiftLeft: "dash", ShiftRight: "dash",
   KeyU: "special", Space: "special"
 };
 
@@ -2539,14 +2525,13 @@ window.addEventListener("keydown", (e) => {
   const act = keyMap[e.code];
   if (act) {
     if (e.code === "Space") e.preventDefault();
-    if (act === "left" || act === "right") registerDirTap(act);
     input[act] = true;
   }
 });
 
 window.addEventListener("keyup", (e) => {
   const act = keyMap[e.code];
-  if (act && ["left", "right", "up", "down", "block"].includes(act)) input[act] = false;
+  if (act && HELD_ACTIONS.includes(act)) input[act] = false;
 });
 
 renderRoster();
