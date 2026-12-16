@@ -1,4 +1,4 @@
-const CACHE_NAME = "fight-a-tronki-v4";
+const CACHE_NAME = "fight-a-tronki-v5";
 const CORE_ASSETS = [
   "./",
   "./index.html",

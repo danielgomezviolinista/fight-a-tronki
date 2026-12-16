@@ -36,6 +36,7 @@
           <button class="diff-btn" data-diff="hard">DIFÍCIL</button>
         </div>
         <button class="btn-mute" id="btn-mute-select" title="Sonido">🔊</button>
+        <button class="btn-mute btn-fs" id="btn-fs-select" title="Pantalla completa">⛶</button>
       </div>
     </header>
 
@@ -81,6 +82,8 @@
         </div>
         <div class="hud-mini-btns">
           <button id="btn-mute-fight" class="btn-mini" title="Sonido">🔊</button>
+          <button id="btn-fs-fight" class="btn-mini btn-fs" title="Pantalla completa">⛶</button>
+          <button id="btn-toggle-touch" class="btn-mini btn-touch-toggle" title="Mostrar u ocultar controles táctiles">🎮</button>
           <button id="btn-exit-match" class="btn-mini" title="Volver al selector">✕</button>
         </div>
       </div>
@@ -121,6 +124,14 @@
         <span id="super-move-name" class="super-move-name">ATAQUE ESPECIAL</span>
       </div>
     </div>
+
+    <!-- Presentación de luchadores (antes de la Ronda 1) -->
+    <div id="intro-card" class="intro-card hidden">
+      <span id="intro-label" class="intro-label">EN ESTA ESQUINA</span>
+      <span id="intro-name" class="intro-name">LUCHADOR</span>
+      <span id="intro-nick" class="intro-nick">"APODO"</span>
+    </div>
+    <div id="skip-hint" class="skip-hint hidden">Toca para saltar · Espacio / Enter</div>
 
     <!-- Anuncios centrales -->
     <div id="announcement" class="announcement"></div>

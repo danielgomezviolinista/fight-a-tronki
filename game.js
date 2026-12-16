@@ -102,6 +102,8 @@ const AudioManager = (() => {
       noiseBuf = ctx.createBuffer(1, len, ctx.sampleRate);
       const data = noiseBuf.getChannelData(0);
       for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+      buildVoiceBus();
+      VOICE_NAMES.forEach(decodeVoice);
     }
     if (ctx.state === "suspended") ctx.resume();
   }
@@ -333,6 +335,7 @@ const AudioManager = (() => {
     }
   }
 
+  // Respaldo con la voz del sistema cuando no existe el MP3 del narrador
   function announce(text) {
     if (muted || !("speechSynthesis" in window)) return;
     try {
@@ -346,13 +349,206 @@ const AudioManager = (() => {
     } catch (_) {}
   }
 
-  return { unlock, setBGM, toggleMute, playSFX, announce };
+  // ---------- NARRADOR: voces pre-generadas + bus de megafonía de estadio ----------
+  const VOICE_NAMES = ["versus", "round_1", "round_2", "round_final", "ko"];
+  for (let i = 1; i <= 10; i++) VOICE_NAMES.push(`intro_${i}`, `super_${i}`, `winner_${i}`);
+  const voiceRaw = {};      // ArrayBuffers descargados antes de desbloquear el audio
+  const voiceBuffers = {};  // AudioBuffers decodificados
+  let voiceBus = null;
+  let activeVoices = [];
+
+  function prefetchVoices() {
+    VOICE_NAMES.forEach((name) => {
+      fetch(`assets/audio/voices/${name}.mp3`)
+        .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject()))
+        .then((ab) => { voiceRaw[name] = ab; if (ctx) decodeVoice(name); })
+        .catch(() => {});
+    });
+  }
+
+  function decodeVoice(name) {
+    const ab = voiceRaw[name];
+    if (!ab || voiceBuffers[name]) return;
+    ctx.decodeAudioData(ab.slice(0)).then((buf) => { voiceBuffers[name] = buf; }).catch(() => {});
+  }
+
+  // Respuesta al impulso procedural: reflexiones tempranas + cola difusa de pabellón
+  function buildImpulseResponse(seconds, decay) {
+    const rate = ctx.sampleRate, len = Math.floor(rate * seconds);
+    const ir = ctx.createBuffer(2, len, rate);
+    const reflStep = Math.floor(rate * 0.047);
+    for (let ch = 0; ch < 2; ch++) {
+      const d = ir.getChannelData(ch);
+      for (let i = 0; i < len; i++) {
+        const t = i / len;
+        let v = (Math.random() * 2 - 1) * Math.pow(1 - t, decay);
+        if (t < 0.25 && i % reflStep < 40) v += (Math.random() * 2 - 1) * 0.35 * (1 - t * 4);
+        d[i] = v;
+      }
+    }
+    return ir;
+  }
+
+  function buildVoiceBus() {
+    if (voiceBus) return;
+    const input = ctx.createGain();
+    input.gain.value = 1.0;
+    const hp = ctx.createBiquadFilter(); hp.type = "highpass"; hp.frequency.value = 180;
+    const presence = ctx.createBiquadFilter(); presence.type = "peaking";
+    presence.frequency.value = 2600; presence.Q.value = 0.9; presence.gain.value = 5;
+    const comp = ctx.createDynamicsCompressor();
+    comp.threshold.value = -20; comp.knee.value = 14; comp.ratio.value = 7;
+    comp.attack.value = 0.004; comp.release.value = 0.22;
+    const dry = ctx.createGain(); dry.gain.value = 0.82;
+    const wet = ctx.createGain(); wet.gain.value = 0.38;
+    const conv = ctx.createConvolver();
+    conv.buffer = buildImpulseResponse(2.6, 3.2);
+    input.connect(hp); hp.connect(presence); presence.connect(comp);
+    comp.connect(dry); dry.connect(ctx.destination);
+    comp.connect(conv); conv.connect(wet); wet.connect(ctx.destination);
+    voiceBus = input;
+  }
+
+  function estimateSpeechMs(text) { return 700 + text.length * 62; }
+
+  // Reproduce una voz del narrador por el bus de estadio; devuelve su duración en ms
+  function playVoice(name, fallbackText) {
+    if (muted) return 0;
+    ensureCtx();
+    const buf = voiceBuffers[name];
+    if (buf && voiceBus) {
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      const g = ctx.createGain(); g.gain.value = 1.25;
+      src.connect(g); g.connect(voiceBus);
+      src.start();
+      activeVoices.push(src);
+      src.onended = () => { activeVoices = activeVoices.filter((v) => v !== src); };
+      return Math.round(buf.duration * 1000);
+    }
+    if (fallbackText) { announce(fallbackText); return estimateSpeechMs(fallbackText); }
+    return 0;
+  }
+
+  function stopVoices() {
+    activeVoices.forEach((v) => { try { v.stop(); } catch (_) {} });
+    activeVoices = [];
+    if ("speechSynthesis" in window) { try { window.speechSynthesis.cancel(); } catch (_) {} }
+  }
+
+  // Campana de ring sintetizada (parciales inarmónicos) a través del bus de estadio
+  function playBell(times = 1, gap = 0.5) {
+    if (muted) return;
+    ensureCtx();
+    const out = voiceBus || ctx.destination;
+    for (let k = 0; k < times; k++) {
+      const t0 = ctx.currentTime + k * gap;
+      [[1.0, 0.5], [2.01, 0.28], [2.97, 0.18], [4.23, 0.1], [5.6, 0.06]].forEach(([ratio, vol]) => {
+        const o = ctx.createOscillator(), g = ctx.createGain();
+        o.type = "sine"; o.frequency.value = 860 * ratio;
+        g.gain.setValueAtTime(0.0001, t0);
+        g.gain.exponentialRampToValueAtTime(vol, t0 + 0.004);
+        g.gain.exponentialRampToValueAtTime(0.0001, t0 + 1.4 / Math.sqrt(ratio));
+        o.connect(g); g.connect(out);
+        o.start(t0); o.stop(t0 + 1.6);
+      });
+      const n = ctx.createBufferSource(); n.buffer = noiseBuf;
+      const f = ctx.createBiquadFilter(); f.type = "bandpass"; f.frequency.value = 3200; f.Q.value = 2;
+      const ng = ctx.createGain();
+      ng.gain.setValueAtTime(0.3, t0); ng.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.06);
+      n.connect(f); f.connect(ng); ng.connect(out);
+      n.start(t0); n.stop(t0 + 0.08);
+    }
+  }
+
+  // Rugido de público: capas de ruido filtrado con oleaje
+  function playCrowd(intensity = 0.6, seconds = 2.4) {
+    if (muted) return;
+    ensureCtx();
+    const out = voiceBus || ctx.destination;
+    const t0 = ctx.currentTime;
+    [[850, 0.7, 1.0], [320, 0.5, 0.6], [1900, 1.2, 0.35]].forEach(([freq, q, mix]) => {
+      const n = ctx.createBufferSource(); n.buffer = noiseBuf; n.loop = true;
+      const f = ctx.createBiquadFilter(); f.type = "bandpass"; f.frequency.value = freq; f.Q.value = q;
+      const g = ctx.createGain();
+      const peak = 0.22 * intensity * mix;
+      g.gain.setValueAtTime(0.0001, t0);
+      g.gain.exponentialRampToValueAtTime(peak, t0 + 0.35);
+      g.gain.setValueAtTime(peak, t0 + seconds * 0.45);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + seconds);
+      const lfo = ctx.createOscillator(), lg = ctx.createGain();
+      lfo.frequency.value = 2.3 + Math.random() * 2; lg.gain.value = peak * 0.35;
+      lfo.connect(lg); lg.connect(g.gain);
+      n.connect(f); f.connect(g); g.connect(out);
+      n.start(t0); n.stop(t0 + seconds + 0.05);
+      lfo.start(t0); lfo.stop(t0 + seconds + 0.05);
+    });
+  }
+
+  prefetchVoices();
+
+  return { unlock, setBGM, toggleMute, playSFX, announce, playVoice, stopVoices, playBell, playCrowd };
 })();
 
 window.addEventListener("pointerdown", () => AudioManager.unlock(), { once: true });
 window.addEventListener("keydown", () => AudioManager.unlock(), { once: true });
 document.getElementById("btn-mute-select").addEventListener("click", () => AudioManager.toggleMute());
 document.getElementById("btn-mute-fight").addEventListener("click", () => AudioManager.toggleMute());
+
+// =========================================================
+// 2b. VIEWPORT REAL (BARRAS DE CHROME), PANTALLA COMPLETA Y CONTROLES EN PC
+// =========================================================
+function syncViewportHeight() {
+  const h = window.visualViewport ? window.visualViewport.height : window.innerHeight;
+  document.documentElement.style.setProperty("--app-h", `${Math.round(h)}px`);
+}
+syncViewportHeight();
+window.addEventListener("resize", syncViewportHeight);
+window.addEventListener("orientationchange", () => { syncViewportHeight(); setTimeout(syncViewportHeight, 350); });
+if (window.visualViewport) window.visualViewport.addEventListener("resize", syncViewportHeight);
+
+function isFullscreen() {
+  return !!(document.fullscreenElement || document.webkitFullscreenElement);
+}
+
+function toggleFullscreen() {
+  try {
+    if (!isFullscreen()) {
+      const el = document.documentElement;
+      const req = el.requestFullscreen || el.webkitRequestFullscreen;
+      if (req) { const p = req.call(el, { navigationUI: "hide" }); if (p && p.catch) p.catch(() => {}); }
+    } else {
+      const exit = document.exitFullscreen || document.webkitExitFullscreen;
+      if (exit) { const p = exit.call(document); if (p && p.catch) p.catch(() => {}); }
+    }
+  } catch (_) {}
+}
+
+function refreshFullscreenButtons() {
+  const on = isFullscreen();
+  document.querySelectorAll(".btn-fs").forEach((b) => {
+    b.classList.toggle("active", on);
+    b.title = on ? "Salir de pantalla completa" : "Pantalla completa";
+  });
+  syncViewportHeight();
+  setTimeout(syncViewportHeight, 250);
+}
+document.querySelectorAll(".btn-fs").forEach((b) => b.addEventListener("click", toggleFullscreen));
+document.addEventListener("fullscreenchange", refreshFullscreenButtons);
+document.addEventListener("webkitfullscreenchange", refreshFullscreenButtons);
+
+// En PC los botones táctiles van ocultos; 🎮 los muestra por si se juega en tablet/táctil
+document.getElementById("btn-toggle-touch").addEventListener("click", () => {
+  const tc = document.querySelector(".touch-controls");
+  tc.classList.toggle("force-show");
+  document.getElementById("btn-toggle-touch").classList.toggle("active", tc.classList.contains("force-show"));
+});
+
+// Saltar la presentación de luchadores con un toque (Espacio/Enter se gestionan en el teclado)
+document.getElementById("fight-screen").addEventListener("pointerdown", (e) => {
+  if (e.target.closest(".btn-mini")) return;
+  skipPresentation();
+});
 
 // =========================================================
 // 3. PRECARGA DE IMÁGENES
@@ -495,6 +691,8 @@ function exitToSelect() {
   document.getElementById("gameover-overlay").classList.add("hidden");
   document.getElementById("super-banner").classList.add("hidden");
   document.getElementById("announcement").classList.remove("show");
+  AudioManager.stopVoices();
+  hideIntroCard();
   document.getElementById("fight-screen").classList.remove("active");
   document.getElementById("select-screen").classList.add("active");
   AudioManager.setBGM("menu");
@@ -634,7 +832,7 @@ class Fighter {
       case "harpoon": // Sergio: arpón con cuerda que arrastra y aturde
         this.stateTimer = 30;
         this.vx = 0;
-        spawnParticles(this.x + this.facing * 45, this.y - 115, "#90e0ef", 14);
+        spawnParticles(this.x + this.facing * 45, this.y - 115, "#90e0ef", 26);
         state.projectiles.push({
           type: "harpoon", owner: this,
           x: this.x + this.facing * 55, y: this.y - 115,
@@ -678,7 +876,7 @@ class Fighter {
         this.stateTimer = 36;
         this.vx = this.facing * 5;
         state.shake = 12;
-        spawnParticles(this.x + this.facing * 95, this.y - 95, "#ffffff", 32);
+        spawnParticles(this.x + this.facing * 95, this.y - 95, "#ffffff", 60);
         break;
 
       case "sonic_scream": // Javier: 4 anillos sónicos gigantes
@@ -893,8 +1091,13 @@ class Fighter {
     if (leavingTrail) {
       this.afterimages.push({ x: this.x, y: this.y, facing: this.facing, alpha: 0.6, tint: this.data.accentColor });
       if (this.activeSpecial === "meteor_headbutt") {
-        spawnParticles(this.x - this.facing * 25, this.y - 135, "#ff6b35", 5);
-        spawnParticles(this.x - this.facing * 15, this.y - 135, "#ffca3a", 3);
+        spawnParticles(this.x - this.facing * 40, this.y - 135, "#ff6b35", 9);
+        spawnParticles(this.x - this.facing * 20, this.y - 135, "#ffca3a", 5);
+        spawnParticles(this.x - this.facing * 70, this.y - 150, "rgba(90, 90, 110, 0.55)", 3);
+      }
+      if (this.activeSpecial === "speed_escape") {
+        spawnParticles(this.x - this.facing * 30, this.y - 60 - Math.random() * 120, "#2ec4b6", 3);
+        spawnParticles(this.x - this.facing * 20, this.y - 60 - Math.random() * 120, "#ffffff", 1);
       }
       if (this.activeSpecial === "speed_escape" && this.stateTimer === 17) {
         // Rebote supersónico de vuelta
@@ -906,6 +1109,11 @@ class Fighter {
     this.afterimages = this.afterimages
       .map((a) => ({ ...a, alpha: a.alpha - 0.08 }))
       .filter((a) => a.alpha > 0);
+
+    // Nube de harina continua mientras Lucas blande la baguette
+    if (this.state === "special" && this.activeSpecial === "baguette_slam" && this.stateTimer >= 9 && this.stateTimer <= 26 && this.stateTimer % 2 === 0) {
+      spawnParticles(this.x + this.facing * (90 + Math.random() * 80), this.y - 80 - Math.random() * 90, "rgba(255,255,255,0.85)", 5);
+    }
 
     if (["idle", "walk", "crouch", "block"].includes(this.state)) {
       this.facing = opponent.x >= this.x ? 1 : -1;
@@ -1071,8 +1279,8 @@ class Fighter {
     ctx.restore();
   }
 
-  draw(ctx) {
-    this.afterimages.forEach((a) => this.drawSpriteAt(ctx, a.x, a.y, a.facing, a.alpha * 0.55));
+  draw(ctx, dim = 1) {
+    this.afterimages.forEach((a) => this.drawSpriteAt(ctx, a.x, a.y, a.facing, a.alpha * 0.55 * dim));
 
     // Sombra proporcional a la altura
     const heightRatio = Math.max(0.45, 1 - (FLOOR_Y - this.y) / 260);
@@ -1084,7 +1292,7 @@ class Fighter {
     ctx.restore();
 
     const flicker = this.invulnerableTimer > 0 && Math.floor(this.animFrame * 4) % 2 === 0 ? 0.6 : 1;
-    this.drawSpriteAt(ctx, this.x, this.y, this.facing, flicker);
+    this.drawSpriteAt(ctx, this.x, this.y, this.facing, flicker * dim);
 
     // Efectos de golpe y especiales notorios
     ctx.save();
@@ -1114,52 +1322,114 @@ class Fighter {
     }
 
     if (this.state === "special" && this.activeSpecial) {
+      const V = 1.4; // escala visual de los especiales
       if (this.activeSpecial === "meteor_headbutt") {
-        const grad = ctx.createRadialGradient(this.facing * 20, -120, 10, this.facing * 20, -120, 88);
-        grad.addColorStop(0, "rgba(255, 255, 200, 0.9)");
-        grad.addColorStop(0.5, "rgba(255, 107, 53, 0.75)");
+        // Cola de fuego tras el meteoro + núcleo incandescente + chispas orbitales
+        ctx.save();
+        ctx.globalCompositeOperation = "lighter";
+        const tailLen = 240;
+        const tail = ctx.createLinearGradient(this.facing * 20, -120, -this.facing * tailLen, -150);
+        tail.addColorStop(0, "rgba(255, 230, 120, 0.85)");
+        tail.addColorStop(0.4, "rgba(255, 107, 53, 0.55)");
+        tail.addColorStop(1, "rgba(230, 57, 70, 0)");
+        ctx.fillStyle = tail;
+        ctx.beginPath();
+        ctx.moveTo(this.facing * 20, -205);
+        ctx.quadraticCurveTo(-this.facing * tailLen * 0.5, -200, -this.facing * tailLen, -150);
+        ctx.quadraticCurveTo(-this.facing * tailLen * 0.5, -95, this.facing * 20, -35);
+        ctx.closePath(); ctx.fill();
+        const grad = ctx.createRadialGradient(this.facing * 20, -120, 14, this.facing * 20, -120, 88 * V);
+        grad.addColorStop(0, "rgba(255, 255, 220, 0.95)");
+        grad.addColorStop(0.45, "rgba(255, 107, 53, 0.8)");
         grad.addColorStop(1, "rgba(230, 57, 70, 0)");
         ctx.fillStyle = grad;
-        ctx.beginPath();
-        ctx.arc(this.facing * 20, -120, 88, 0, Math.PI * 2);
-        ctx.fill();
+        ctx.beginPath(); ctx.arc(this.facing * 20, -120, 88 * V, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = "#ffca3a";
+        for (let i = 0; i < 6; i++) {
+          const a = this.animFrame * 3 + i * 1.05;
+          ctx.beginPath(); ctx.arc(this.facing * 20 + Math.cos(a) * 70, -120 + Math.sin(a) * 60, 5, 0, Math.PI * 2); ctx.fill();
+        }
+        ctx.restore();
       } else if (this.activeSpecial === "battering_ram") {
-        // Silueta de ariete carmesí + cortes diagonales de katana
+        // Cortes de katana a pantalla completa + silueta de ariete carmesí
+        ctx.save();
+        ctx.globalCompositeOperation = "lighter";
+        const prog = (34 - this.stateTimer) / 34;
+        ctx.shadowColor = "#ff4d6d"; ctx.shadowBlur = 24;
+        for (let i = 0; i < 3; i++) {
+          const off = (i - 1) * 120;
+          const len = 520 + i * 80;
+          ctx.strokeStyle = i === 1 ? "rgba(255,255,255,0.95)" : "rgba(255, 77, 109, 0.85)";
+          ctx.lineWidth = i === 1 ? 7 : 11;
+          ctx.beginPath();
+          ctx.moveTo(this.facing * (-len * 0.3 + prog * 60) + off, -300 + off * 0.4);
+          ctx.lineTo(this.facing * (len * 0.7 + prog * 60) + off, 40 + off * 0.4);
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.moveTo(this.facing * (-len * 0.3 + prog * 60) + off, 40 - off * 0.4);
+          ctx.lineTo(this.facing * (len * 0.7 + prog * 60) + off, -300 - off * 0.4);
+          ctx.stroke();
+        }
+        ctx.restore();
         ctx.strokeStyle = "#ff4d6d";
-        ctx.lineWidth = 10;
+        ctx.lineWidth = 14;
         ctx.beginPath();
-        ctx.moveTo(this.facing * 50, -190);
-        ctx.lineTo(this.facing * 110, -110);
-        ctx.lineTo(this.facing * 50, -25);
-        ctx.stroke();
-        ctx.strokeStyle = "#fff";
-        ctx.lineWidth = 4;
-        ctx.beginPath();
-        ctx.moveTo(this.facing * 20, -180); ctx.lineTo(this.facing * 125, -60);
-        ctx.moveTo(this.facing * 20, -60);  ctx.lineTo(this.facing * 125, -180);
+        ctx.moveTo(this.facing * 60, -240);
+        ctx.lineTo(this.facing * 150, -110);
+        ctx.lineTo(this.facing * 60, -5);
         ctx.stroke();
       } else if (this.activeSpecial === "speed_escape") {
-        // Cruces médicas verdes y líneas de viento
-        ctx.fillStyle = "#2ec4b6";
-        ctx.fillRect(-14, -210, 28, 8);
-        ctx.fillRect(-4, -220, 8, 28);
-      } else if (this.activeSpecial === "baguette_slam" && this.stateTimer >= 9 && this.stateTimer <= 26) {
-        // Baguette gigante de 2 metros con brillo dorado
+        // Estelas neón + cruz médica grande
         ctx.save();
-        ctx.translate(this.facing * 105, -105);
-        ctx.rotate(this.facing * (0.65 - (26 - this.stateTimer) * 0.05));
+        ctx.globalCompositeOperation = "lighter";
+        ctx.lineCap = "round";
+        for (let i = 0; i < 5; i++) {
+          const yy = -190 + i * 42;
+          const len = 150 + (i % 2) * 70;
+          const g = ctx.createLinearGradient(-this.facing * 10, yy, -this.facing * len, yy);
+          g.addColorStop(0, "rgba(46, 196, 182, 0.95)");
+          g.addColorStop(1, "rgba(46, 196, 182, 0)");
+          ctx.strokeStyle = g; ctx.lineWidth = 6 - i * 0.6;
+          ctx.beginPath(); ctx.moveTo(-this.facing * 10, yy); ctx.lineTo(-this.facing * len, yy); ctx.stroke();
+        }
+        ctx.restore();
+        ctx.save();
+        ctx.fillStyle = "#2ec4b6";
+        ctx.shadowColor = "#2ec4b6"; ctx.shadowBlur = 18;
+        ctx.fillRect(-22, -236, 44, 12);
+        ctx.fillRect(-6, -252, 12, 44);
+        ctx.restore();
+      } else if (this.activeSpecial === "baguette_slam" && this.stateTimer >= 9 && this.stateTimer <= 26) {
+        // Baguette gigante con corteza, cortes y nube de harina densa
+        ctx.save();
+        ctx.translate(this.facing * 125, -115);
+        ctx.rotate(this.facing * (0.7 - (26 - this.stateTimer) * 0.055));
+        ctx.shadowColor = "rgba(255, 200, 80, 0.8)"; ctx.shadowBlur = 22;
         ctx.fillStyle = "#e09f3e";
         ctx.strokeStyle = "#5c3317";
-        ctx.lineWidth = 5;
+        ctx.lineWidth = 6;
         ctx.beginPath();
-        ctx.roundRect(-95, -24, 190, 48, 24);
+        ctx.roundRect(-135, -33, 270, 66, 33);
         ctx.fill();
         ctx.stroke();
+        ctx.shadowBlur = 0;
+        ctx.fillStyle = "rgba(255, 243, 176, 0.55)";
+        ctx.beginPath(); ctx.roundRect(-120, -26, 240, 18, 9); ctx.fill();
         ctx.strokeStyle = "#fff3b0";
-        ctx.lineWidth = 3;
-        [-50, -15, 20, 55].forEach((bx) => {
-          ctx.beginPath(); ctx.moveTo(bx - 8, -14); ctx.lineTo(bx + 8, 12); ctx.stroke();
+        ctx.lineWidth = 4;
+        [-85, -45, -5, 35, 75].forEach((bx) => {
+          ctx.beginPath(); ctx.moveTo(bx - 12, -20); ctx.lineTo(bx + 12, 16); ctx.stroke();
         });
+        ctx.restore();
+        ctx.save();
+        ctx.globalAlpha = 0.55;
+        ctx.fillStyle = "#ffffff";
+        for (let i = 0; i < 7; i++) {
+          const a = i * 0.9 + this.animFrame;
+          ctx.beginPath();
+          ctx.arc(this.facing * (110 + Math.cos(a) * 60), -100 + Math.sin(a) * 50, 26 + (i % 3) * 12, 0, Math.PI * 2);
+          ctx.fill();
+        }
         ctx.restore();
       }
     }
@@ -1257,10 +1527,11 @@ function getCPUControls(cpu, player) {
 // 8. SUPER FLASH, PARTÍCULAS, COMBOS Y RONDAS
 // =========================================================
 function triggerSuperFlash(fighter) {
-  state.superFreeze = 40;
+  state.superFreeze = 48;
   state.pendingSpecialFighter = fighter;
+  state.flashTimer = 5;
   AudioManager.playSFX("super_flash");
-  AudioManager.announce(fighter.data.specialName);
+  AudioManager.playVoice(`super_${fighter.data.idx}`, fighter.data.specialName);
 
   const banner = document.getElementById("super-banner");
   const isRight = fighter === state.p2;
@@ -1353,7 +1624,16 @@ function startMatch(char1, char2) {
     shake: 0,
     hitstop: 0,
     lastP1Rounds: -1,
-    lastP2Rounds: -1
+    lastP2Rounds: -1,
+    // v3: velocidad de simulación y cinemáticas
+    timeScale: 1,
+    simAcc: 0,
+    slowMoTimer: 0,
+    slowMoColor: null,
+    impactSlowTimer: 0,
+    impactPoint: null,
+    flashTimer: 0,
+    pres: null
   };
 
   document.getElementById("hud-p1-name").textContent = char1.name;
@@ -1361,7 +1641,7 @@ function startMatch(char1, char2) {
   document.getElementById("hud-p2-name").textContent = char2.name;
   document.getElementById("hud-p2-nick").textContent = `"${char2.nickname}"`;
 
-  startRound();
+  startPresentation();
   loop();
 }
 
@@ -1380,16 +1660,25 @@ function startRound() {
   state.timer = 99;
   state.timerTicks = 0;
   state.phase = "intro";
+  state.timeScale = 1;
+  state.simAcc = 0;
+  state.slowMoTimer = 0;
+  state.impactSlowTimer = 0;
+  state.impactPoint = null;
   updateHUD();
-  showAnnouncement(`ROUND ${state.round}`, 1050);
-  AudioManager.announce(`Ronda ${state.round}`);
+
+  const isFinal = state.round >= 3;
+  const roundKey = state.round === 1 ? "round_1" : state.round === 2 ? "round_2" : "round_final";
+  const roundText = state.round === 1 ? "¡Ronda uno... a luchar!" : state.round === 2 ? "¡Ronda dos... a luchar!" : "¡Ronda final... todo o nada!";
+  showAnnouncement(isFinal ? "ROUND FINAL" : `ROUND ${state.round}`, 1300);
+  AudioManager.playVoice(roundKey, roundText);
 
   schedule(() => {
     if (!state) return;
     showAnnouncement("¡FIGHT!", 850);
-    AudioManager.announce("¡Lucha!");
+    AudioManager.playBell(1);
     state.phase = "fight";
-  }, 1150);
+  }, 1450);
 }
 
 function handleRoundEnd(winner) {
@@ -1398,7 +1687,13 @@ function handleRoundEnd(winner) {
   winner.roundsWon++;
   updateHUD();
   showAnnouncement("K.O.!", 1800);
-  AudioManager.announce("K.O.");
+  AudioManager.playVoice("ko", "¡Nocaút brutal!");
+  AudioManager.playBell(3, 0.42);
+  AudioManager.playCrowd(0.95, 3.2);
+  // El K.O. también se saborea en cámara lenta
+  state.slowMoTimer = 70;
+  state.timeScale = 0.35;
+  state.slowMoColor = winner.data.accentColor;
 
   schedule(() => {
     if (!state) return;
@@ -1407,7 +1702,8 @@ function handleRoundEnd(winner) {
       document.getElementById("winner-text").textContent = `¡GANADOR: ${winner.data.name.toUpperCase()}!`;
       document.getElementById("winner-sub").textContent = `"${winner.data.nickname}" domina Fight a Tronki`;
       document.getElementById("gameover-overlay").classList.remove("hidden");
-      AudioManager.announce(`Victoria para ${winner.data.name}`);
+      AudioManager.playVoice(`winner_${winner.data.idx}`, `¡Y el ganador es... ${winner.data.name}, ${winner.data.nickname}!`);
+      AudioManager.playCrowd(1, 4);
     } else {
       state.round++;
       startRound();
@@ -1491,56 +1787,114 @@ function drawSpeedLines() {
 }
 
 function drawProjectile(p) {
+  const V = 1.4; // escala visual (las colisiones no cambian)
   ctx.save();
   if (p.type === "harpoon") {
-    ctx.strokeStyle = "#e9c46a"; ctx.lineWidth = 4;
-    ctx.beginPath(); ctx.moveTo(p.owner.x, p.owner.y - 115); ctx.lineTo(p.x, p.y); ctx.stroke();
     const dir = Math.sign(p.vx);
-    ctx.fillStyle = "#e0fbfc"; ctx.strokeStyle = "#023047"; ctx.lineWidth = 2;
+    const ox = p.owner.x, oy = p.owner.y - 115;
+    // Cuerda tensada con ligera comba y brillo
+    ctx.strokeStyle = "#e9c46a"; ctx.lineWidth = 6; ctx.lineCap = "round";
+    ctx.beginPath(); ctx.moveTo(ox, oy); ctx.quadraticCurveTo((ox + p.x) / 2, oy + 26, p.x, p.y); ctx.stroke();
+    ctx.strokeStyle = "rgba(255,255,255,0.55)"; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(ox, oy - 2); ctx.quadraticCurveTo((ox + p.x) / 2, oy + 22, p.x, p.y - 2); ctx.stroke();
+    // Punta de arpón grande
+    ctx.fillStyle = "#e0fbfc"; ctx.strokeStyle = "#023047"; ctx.lineWidth = 3;
     ctx.beginPath();
-    ctx.moveTo(p.x + dir * 32, p.y);
-    ctx.lineTo(p.x - dir * 18, p.y - 15);
-    ctx.lineTo(p.x - dir * 10, p.y);
-    ctx.lineTo(p.x - dir * 18, p.y + 15);
+    ctx.moveTo(p.x + dir * 32 * V, p.y);
+    ctx.lineTo(p.x - dir * 18 * V, p.y - 15 * V);
+    ctx.lineTo(p.x - dir * 10 * V, p.y);
+    ctx.lineTo(p.x - dir * 18 * V, p.y + 15 * V);
     ctx.closePath(); ctx.fill(); ctx.stroke();
+    // Salpicaduras de agua alrededor de la punta
+    ctx.fillStyle = "rgba(144, 224, 239, 0.8)";
+    for (let i = 0; i < 5; i++) {
+      const a = p.life * 0.5 + i * 1.26;
+      ctx.beginPath(); ctx.arc(p.x + Math.cos(a) * 30, p.y + Math.sin(a) * 22, 4 + (i % 2) * 3, 0, Math.PI * 2); ctx.fill();
+    }
   } else if (p.type === "wedding_ring") {
-    ctx.strokeStyle = "#ffd166"; ctx.lineWidth = 10;
-    ctx.beginPath(); ctx.arc(p.x, p.y, p.radius * 0.85, 0, Math.PI * 2); ctx.stroke();
+    const r = p.radius * 0.85 * V;
+    ctx.save();
+    ctx.shadowColor = "#ffd166"; ctx.shadowBlur = 26;
+    ctx.strokeStyle = "#ffd166"; ctx.lineWidth = 14;
+    ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, Math.PI * 2); ctx.stroke();
+    ctx.strokeStyle = "rgba(255,255,255,0.7)"; ctx.lineWidth = 4;
+    ctx.beginPath(); ctx.arc(p.x, p.y, r - 6, -2.4, -0.9); ctx.stroke();
+    ctx.restore();
+    // Diamante grande
     ctx.fillStyle = "#ffffff";
     ctx.beginPath();
-    ctx.moveTo(p.x, p.y - p.radius - 12);
-    ctx.lineTo(p.x + 11, p.y - p.radius + 2);
-    ctx.lineTo(p.x, p.y - p.radius + 10);
-    ctx.lineTo(p.x - 11, p.y - p.radius + 2);
+    ctx.moveTo(p.x, p.y - r - 18);
+    ctx.lineTo(p.x + 15, p.y - r + 2);
+    ctx.lineTo(p.x, p.y - r + 14);
+    ctx.lineTo(p.x - 15, p.y - r + 2);
     ctx.closePath(); ctx.fill();
+    // Destellos y corazones girando alrededor
+    ctx.textAlign = "center";
+    for (let i = 0; i < 6; i++) {
+      const a = p.spin * 1.5 + i * 1.047;
+      const rr = r + 26;
+      if (i % 2 === 0) {
+        ctx.fillStyle = "#ff8fa3"; ctx.font = "900 22px system-ui";
+        ctx.fillText("♥", p.x + Math.cos(a) * rr, p.y + Math.sin(a) * rr + 8);
+      } else {
+        ctx.fillStyle = "#fff"; ctx.font = "900 20px system-ui";
+        ctx.fillText("✦", p.x + Math.cos(a) * rr, p.y + Math.sin(a) * rr + 7);
+      }
+    }
   } else if (p.type === "sonic_wave") {
-    ctx.strokeStyle = "rgba(144, 224, 239, 0.92)"; ctx.lineWidth = 9;
     const dir = Math.sign(p.vx);
-    ctx.beginPath();
-    ctx.arc(p.x, p.y, p.radius, dir === 1 ? -0.95 : Math.PI - 0.95, dir === 1 ? 0.95 : Math.PI + 0.95);
-    ctx.stroke();
+    const a0 = dir === 1 ? -0.95 : Math.PI - 0.95, a1 = dir === 1 ? 0.95 : Math.PI + 0.95;
+    ctx.save();
+    ctx.shadowColor = "#90e0ef"; ctx.shadowBlur = 18;
+    [1.0, 0.72, 0.46].forEach((k, i) => {
+      ctx.strokeStyle = `rgba(144, 224, 239, ${0.95 - i * 0.25})`; ctx.lineWidth = 12 - i * 3;
+      ctx.beginPath(); ctx.arc(p.x, p.y, p.radius * V * k, a0, a1); ctx.stroke();
+    });
+    ctx.restore();
   } else if (p.type === "drawing") {
+    // Estela de color detrás de cada lámina
+    if (p.trail && p.trail.length > 1) {
+      ctx.save();
+      ctx.globalCompositeOperation = "lighter";
+      ctx.lineCap = "round";
+      for (let i = 1; i < p.trail.length; i++) {
+        const k = i / p.trail.length;
+        ctx.strokeStyle = p.color || "#ff595e"; ctx.globalAlpha = k * 0.55; ctx.lineWidth = 3 + k * 14;
+        ctx.beginPath(); ctx.moveTo(p.trail[i - 1].x, p.trail[i - 1].y); ctx.lineTo(p.trail[i].x, p.trail[i].y); ctx.stroke();
+      }
+      ctx.restore();
+    }
     ctx.translate(p.x, p.y); ctx.rotate(p.spin);
-    ctx.fillStyle = "#fdfcdc"; ctx.strokeStyle = "#222"; ctx.lineWidth = 2.5;
-    ctx.fillRect(-20, -24, 40, 48); ctx.strokeRect(-20, -24, 40, 48);
+    ctx.fillStyle = "#fdfcdc"; ctx.strokeStyle = "#222"; ctx.lineWidth = 3;
+    ctx.fillRect(-28, -34, 56, 68); ctx.strokeRect(-28, -34, 56, 68);
     ctx.fillStyle = p.color || "#ff595e";
-    ctx.beginPath(); ctx.arc(0, -4, 9, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(0, -8, 13, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = p.color || "#ff595e"; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.moveTo(-18, 14); ctx.lineTo(-6, 24); ctx.lineTo(8, 10); ctx.lineTo(18, 26); ctx.stroke();
   } else if (p.type === "zzz_wave") {
-    const grad = ctx.createRadialGradient(p.x, p.y, 8, p.x, p.y, p.radius + 16);
-    grad.addColorStop(0, "rgba(199, 125, 255, 0.85)");
-    grad.addColorStop(1, "rgba(123, 44, 191, 0)");
-    ctx.fillStyle = grad;
-    ctx.beginPath(); ctx.arc(p.x, p.y, p.radius + 16, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = "#fff"; ctx.font = "900 22px system-ui"; ctx.textAlign = "center";
-    ctx.fillText("BLA BLA...", p.x, p.y - 12);
-    ctx.fillStyle = "#e0aaff"; ctx.font = "900 32px system-ui";
-    ctx.fillText("ZzZ", p.x, p.y + 20);
+    const R = p.radius * V;
+    // Nube morada gigante con varios lóbulos
+    [[0, 0, R + 16], [-R * 0.7, 10, R * 0.7], [R * 0.7, 12, R * 0.72], [0, -R * 0.55, R * 0.75]].forEach(([dx, dy, rr]) => {
+      const grad = ctx.createRadialGradient(p.x + dx, p.y + dy, 6, p.x + dx, p.y + dy, rr);
+      grad.addColorStop(0, "rgba(199, 125, 255, 0.9)");
+      grad.addColorStop(1, "rgba(123, 44, 191, 0)");
+      ctx.fillStyle = grad;
+      ctx.beginPath(); ctx.arc(p.x + dx, p.y + dy, rr, 0, Math.PI * 2); ctx.fill();
+    });
+    ctx.textAlign = "center";
+    ctx.fillStyle = "#fff"; ctx.font = "900 28px system-ui";
+    ctx.fillText("BLA BLA BLA...", p.x, p.y - 16);
+    ctx.fillStyle = "#e0aaff"; ctx.font = "900 46px system-ui";
+    ctx.fillText("ZzZ", p.x + Math.sin(p.life * 0.15) * 10, p.y + 30);
   } else if (p.type === "banana") {
     ctx.translate(p.x, p.y); ctx.rotate(p.spin);
-    ctx.strokeStyle = "#ffca3a"; ctx.lineWidth = 12; ctx.lineCap = "round";
-    ctx.beginPath(); ctx.arc(0, 0, 20, 0.2, Math.PI - 0.2); ctx.stroke();
-    ctx.strokeStyle = "#5c3317"; ctx.lineWidth = 4;
-    ctx.beginPath(); ctx.moveTo(19, 4); ctx.lineTo(23, 0); ctx.stroke();
+    ctx.shadowColor = "rgba(0,0,0,0.5)"; ctx.shadowBlur = 8;
+    ctx.strokeStyle = "#ffca3a"; ctx.lineWidth = 17; ctx.lineCap = "round";
+    ctx.beginPath(); ctx.arc(0, 0, 28, 0.2, Math.PI - 0.2); ctx.stroke();
+    ctx.strokeStyle = "rgba(255,255,255,0.5)"; ctx.lineWidth = 4;
+    ctx.beginPath(); ctx.arc(0, -4, 26, 0.5, Math.PI - 0.5); ctx.stroke();
+    ctx.strokeStyle = "#5c3317"; ctx.lineWidth = 6;
+    ctx.beginPath(); ctx.moveTo(27, 6); ctx.lineTo(33, 0); ctx.stroke();
   }
   ctx.restore();
 }
@@ -1557,40 +1911,97 @@ function checkAttackCollision(attacker, defender) {
     attacker.attackHasHit = true;
     if (attacker.state !== "special") attacker.sp = Math.min(100, attacker.sp + 22);
     AudioManager.playSFX(box.sound);
-    defender.takeDamage(box.damage, box.knockback, attacker.x, {
+    const landed = defender.takeDamage(box.damage, box.knockback, attacker.x, {
       unblockable: box.unblockable,
       launchY: box.launchY,
       isGrab: box.isGrab
     });
+    if (landed && attacker.state === "special") triggerImpactSlowMo(defender.x, defender.y - 110);
   }
 }
 
-function loop() {
-  gameLoopId = requestAnimationFrame(loop);
+// ---------- Presentación previa al combate (solo antes de la Ronda 1) ----------
+function showIntroCard(fighter, side, label) {
+  const card = document.getElementById("intro-card");
+  card.classList.remove("hidden", "left", "right");
+  card.classList.add(side);
+  card.style.setProperty("--intro-accent", fighter.data.accentColor);
+  document.getElementById("intro-label").textContent = label;
+  document.getElementById("intro-name").textContent = fighter.data.name.toUpperCase();
+  document.getElementById("intro-nick").textContent = `"${fighter.data.nickname.toUpperCase()}"`;
+  card.style.animation = "none";
+  void card.offsetWidth; // reinicia la animación de entrada
+  card.style.animation = "";
+}
+
+function hideIntroCard() {
+  document.getElementById("intro-card").classList.add("hidden");
+  document.getElementById("skip-hint").classList.add("hidden");
+}
+
+function startPresentation() {
+  const p1 = state.p1, p2 = state.p2;
+  state.phase = "presentation";
+  state.pres = { focus: p1, spot: 0, dark: 0 };
+  state.camZoom = 1;
+  state.camX = WORLD_W / 2;
+  document.getElementById("skip-hint").classList.remove("hidden");
+
+  // 1) Foco sobre J1 + cartel + presentación del narrador + vítores
+  showIntroCard(p1, "left", "EN ESTA ESQUINA");
+  const d1 = AudioManager.playVoice(`intro_${p1.data.idx}`, `¡En esta esquina... ${p1.data.name}, ${p1.data.nickname}!`) || 1800;
+  AudioManager.playCrowd(0.7, Math.max(2.2, d1 / 1000 + 0.6));
+
+  schedule(() => {
+    if (!state || state.phase !== "presentation") return;
+    // 2) La cámara se desliza hasta la CPU: "¡Contra!" + su presentación
+    state.pres.focus = p2;
+    state.pres.spot = 0;
+    showIntroCard(p2, "right", "CONTRA");
+    const dv = AudioManager.playVoice("versus", "¡Contra!") || 700;
+    schedule(() => {
+      if (!state || state.phase !== "presentation") return;
+      const d2 = AudioManager.playVoice(`intro_${p2.data.idx}`, `¡${p2.data.name}, ${p2.data.nickname}!`) || 1800;
+      AudioManager.playCrowd(0.8, Math.max(2.2, d2 / 1000 + 0.6));
+      schedule(() => {
+        if (!state || state.phase !== "presentation") return;
+        // 3) Vuelta al plano general y arranque de la ronda
+        state.pres.focus = null;
+        hideIntroCard();
+        schedule(endPresentation, 650);
+      }, d2 + 350);
+    }, dv + 120);
+  }, d1 + 500);
+}
+
+function endPresentation() {
   if (!state) return;
+  state.pres = null;
+  startRound();
+}
 
-  // Cinemática Super Flash (congela el combate y luce el retrato)
-  if (state.superFreeze > 0) {
-    state.superFreeze--;
-    drawStage();
-    drawSpeedLines();
-    state.p1.draw(ctx);
-    state.p2.draw(ctx);
-    if (state.superFreeze === 0) {
-      document.getElementById("super-banner").classList.add("hidden");
-      if (state.pendingSpecialFighter) {
-        state.pendingSpecialFighter.executeUniqueSpecial();
-        state.pendingSpecialFighter = null;
-      }
-    }
-    return;
-  }
+function skipPresentation() {
+  if (!state || state.phase !== "presentation") return;
+  clearMatchTimers();
+  AudioManager.stopVoices();
+  hideIntroCard();
+  endPresentation();
+}
 
-  if (state.hitstop > 0) {
-    state.hitstop--;
-    return;
-  }
+// ---------- Cámara súper lenta al impactar un especial ----------
+function triggerImpactSlowMo(x, y) {
+  if (!state) return;
+  state.hitstop = 10;
+  state.flashTimer = 2;
+  state.impactPoint = { x, y };
+  state.impactSlowTimer = 22;
+  state.timeScale = 0.22;
+  state.simAcc = 0;
+  state.shake = Math.max(state.shake, 16);
+}
 
+// ---------- Un paso de simulación (física, timers, proyectiles, partículas) ----------
+function simulateStep() {
   if (state.phase === "fight") {
     state.timerTicks++;
     if (state.timerTicks >= 60) {
@@ -1620,21 +2031,32 @@ function loop() {
     if (p.spin !== undefined) p.spin += 0.3;
     p.life--;
 
+    // Detalle visual extra: estelas de color y salpicaduras
+    if (p.type === "drawing") {
+      (p.trail = p.trail || []).push({ x: p.x, y: p.y });
+      if (p.trail.length > 9) p.trail.shift();
+    } else if (p.type === "harpoon" && Math.random() < 0.7) {
+      spawnParticles(p.x, p.y, "#90e0ef", 1);
+    } else if (p.type === "banana" && p.life % 3 === 0) {
+      spawnParticles(p.x, p.y, "rgba(255,202,58,0.7)", 1);
+    }
+
     const target = p.owner === state.p1 ? state.p2 : state.p1;
     const hitTarget = Math.abs(p.x - target.x) < p.radius + 38 &&
                       Math.abs(p.y - (target.y - 105)) < p.radius + 82;
 
     if (hitTarget && target.invulnerableTimer === 0 && target.state !== "ko") {
       const landed = target.takeDamage(p.damage, p.type === "sonic_wave" ? 20 : 12, p.x, {});
+      if (landed) triggerImpactSlowMo(p.x, p.y);
       if (landed && target.state !== "ko") {
         if (p.type === "harpoon") {
           // Arrastra al rival justo frente a Sergio y lo deja aturdido
           target.x = p.owner.x + p.owner.facing * 92;
-          target.applyStun(55, "¡VEN AQUÍ!");
+          target.applyStun(55, "¡ATRAÍDO!");
         } else if (p.type === "wedding_ring") {
           target.applyStun(95, "¡COMPROMETIDO!");
         } else if (p.type === "zzz_wave") {
-          target.applyStun(138, "¡QUÉ SOPOR!");
+          target.applyStun(138, "¡DORMIDO!");
         }
       }
       return false;
@@ -1648,21 +2070,130 @@ function loop() {
     const target = h.owner === state.p1 ? state.p2 : state.p1;
     if (state.phase === "fight" && Math.abs(target.x - h.x) < 42 && target.y >= FLOOR_Y - 14 && target.state !== "ko") {
       AudioManager.playSFX("special_10");
-      target.takeDamage(12, 11, h.x, { unblockable: true, launchY: -14 });
+      const landed = target.takeDamage(12, 11, h.x, { unblockable: true, launchY: -14 });
       spawnFloatingText(target.x, target.y - 210, "¡RESBALÓN!", "#ffca3a");
+      if (landed) triggerImpactSlowMo(target.x, target.y - 100);
       return false;
     }
     return h.life > 0;
   });
 
-  updateHUD();
+  // Partículas, chispas y textos flotantes avanzan con el tiempo de simulación
+  state.sparks = state.sparks.filter((sp) => {
+    sp.x += sp.vx; sp.y += sp.vy; sp.vx *= 0.88; sp.vy *= 0.88; sp.life--;
+    return sp.life > 0;
+  });
+  state.particles = state.particles.filter((pt) => {
+    pt.x += pt.vx; pt.y += pt.vy; pt.life--;
+    return pt.life > 0;
+  });
+  state.texts = state.texts.filter((t) => {
+    t.y -= 1.3; t.life--;
+    return t.life > 0;
+  });
+}
 
-  // Cámara dinámica (zoom suave según distancia)
-  const dist = Math.abs(state.p1.x - state.p2.x);
-  const targetZoom = dist < 340 ? 1.12 : dist < 560 ? 1.05 : 1.0;
-  state.camZoom += (targetZoom - state.camZoom) * 0.08;
-  const midX = (state.p1.x + state.p2.x) / 2;
-  state.camX += (midX - state.camX) * 0.1;
+// ---------- Utilidades de render ----------
+function applyCamera(zoom, camX) {
+  const maxOffsetX = (WORLD_W * (zoom - 1)) / 2;
+  const shiftX = Math.max(-maxOffsetX, Math.min(maxOffsetX, (WORLD_W / 2 - camX) * zoom));
+  ctx.translate(WORLD_W / 2 + shiftX, WORLD_H);
+  ctx.scale(zoom, zoom);
+  ctx.translate(-WORLD_W / 2, -WORLD_H);
+}
+
+function hexToRgb(hex) {
+  let h = (hex || "#ffffff").replace("#", "");
+  if (h.length === 3) h = h.split("").map((c) => c + c).join("");
+  const n = parseInt(h, 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+
+function drawSpotlight(f, alpha) {
+  if (alpha <= 0.01) return;
+  ctx.save();
+  ctx.globalCompositeOperation = "lighter";
+  const topW = 70, botW = 200;
+  const g = ctx.createLinearGradient(0, -60, 0, FLOOR_Y);
+  g.addColorStop(0, `rgba(255, 245, 200, ${0.5 * alpha})`);
+  g.addColorStop(1, `rgba(255, 245, 200, ${0.06 * alpha})`);
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  ctx.moveTo(f.x - topW / 2, -60);
+  ctx.lineTo(f.x + topW / 2, -60);
+  ctx.lineTo(f.x + botW / 2, FLOOR_Y + 6);
+  ctx.lineTo(f.x - botW / 2, FLOOR_Y + 6);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = `rgba(255, 245, 200, ${0.28 * alpha})`;
+  ctx.beginPath(); ctx.ellipse(f.x, FLOOR_Y + 4, botW / 2, 18, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.restore();
+}
+
+function drawVignette(color, strength) {
+  const [r, g, b] = hexToRgb(color);
+  const grad = ctx.createRadialGradient(WORLD_W / 2, WORLD_H / 2, WORLD_H * 0.3, WORLD_W / 2, WORLD_H / 2, WORLD_H * 0.82);
+  grad.addColorStop(0, "rgba(0, 0, 0, 0)");
+  grad.addColorStop(0.6, `rgba(${(r * 0.25) | 0}, ${(g * 0.25) | 0}, ${(b * 0.25) | 0}, ${0.45 * strength})`);
+  grad.addColorStop(1, `rgba(${(r * 0.12) | 0}, ${(g * 0.12) | 0}, ${(b * 0.12) | 0}, ${0.88 * strength})`);
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, WORLD_W, WORLD_H);
+  ctx.fillStyle = `rgba(${r}, ${g}, ${b}, ${0.07 * strength})`;
+  ctx.fillRect(0, 0, WORLD_W, WORLD_H);
+}
+
+function drawHazard(h) {
+  ctx.save();
+  ctx.translate(h.x, h.y);
+  ctx.fillStyle = "#ffca3a"; ctx.strokeStyle = "#5c3317"; ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.moveTo(-34, 2); ctx.quadraticCurveTo(0, -42, 34, 2); ctx.closePath();
+  ctx.fill(); ctx.stroke();
+  ctx.strokeStyle = "rgba(255,255,255,0.55)"; ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.moveTo(-18, -4); ctx.quadraticCurveTo(0, -24, 16, -6); ctx.stroke();
+  ctx.restore();
+}
+
+// ---------- Render del Super Flash (zoom al atacante + destello + líneas de velocidad) ----------
+function renderSuperFreeze() {
+  const f = state.pendingSpecialFighter || state.p1;
+  const prog = 1 - state.superFreeze / 48;
+  const zoom = 1 + 0.22 * Math.min(1, prog * 2.5);
+  state.camZoom = zoom;
+  state.camX += (f.x - state.camX) * 0.25;
+
+  ctx.save(); applyCamera(zoom, state.camX); drawStage(); ctx.restore();
+  drawSpeedLines();
+  ctx.save();
+  applyCamera(zoom, state.camX);
+  const other = f === state.p1 ? state.p2 : state.p1;
+  other.draw(ctx, 0.55);
+  f.draw(ctx, 1);
+  ctx.restore();
+
+  if (state.flashTimer > 0) {
+    ctx.fillStyle = `rgba(255, 255, 255, ${Math.min(0.92, state.flashTimer * 0.22)})`;
+    ctx.fillRect(0, 0, WORLD_W, WORLD_H);
+  }
+}
+
+// ---------- Render normal (siempre a la velocidad de refresco) ----------
+function render() {
+  // Cámara: presentación > impacto > combate normal
+  let targetZoom, targetX, ease;
+  if (state.phase === "presentation" && state.pres) {
+    if (state.pres.focus) { targetZoom = 1.28; targetX = state.pres.focus.x; }
+    else { targetZoom = 1; targetX = WORLD_W / 2; }
+    ease = 0.06;
+  } else if (state.impactSlowTimer > 0 && state.impactPoint) {
+    targetZoom = 1.32; targetX = state.impactPoint.x; ease = 0.18;
+  } else {
+    const dist = Math.abs(state.p1.x - state.p2.x);
+    targetZoom = dist < 340 ? 1.12 : dist < 560 ? 1.05 : 1.0;
+    targetX = (state.p1.x + state.p2.x) / 2;
+    ease = 0.08;
+  }
+  state.camZoom += (targetZoom - state.camZoom) * ease;
+  state.camX += (targetX - state.camX) * (ease + 0.02);
 
   ctx.save();
   if (state.shake > 0) {
@@ -1670,53 +2201,105 @@ function loop() {
     state.shake *= 0.8;
     if (state.shake < 0.5) state.shake = 0;
   }
-
-  const maxOffsetX = (WORLD_W * (state.camZoom - 1)) / 2;
-  const shiftX = Math.max(-maxOffsetX, Math.min(maxOffsetX, (WORLD_W / 2 - state.camX) * state.camZoom));
-  ctx.translate(WORLD_W / 2 + shiftX, WORLD_H);
-  ctx.scale(state.camZoom, state.camZoom);
-  ctx.translate(-WORLD_W / 2, -WORLD_H);
+  applyCamera(state.camZoom, state.camX);
 
   drawStage();
 
-  // Cáscaras de plátano bien visibles
-  state.hazards.forEach((h) => {
-    ctx.save();
-    ctx.translate(h.x, h.y);
-    ctx.fillStyle = "#ffca3a"; ctx.strokeStyle = "#5c3317"; ctx.lineWidth = 2.5;
-    ctx.beginPath(); ctx.moveTo(-24, 2); ctx.quadraticCurveTo(0, -30, 24, 2); ctx.closePath();
-    ctx.fill(); ctx.stroke();
-    ctx.restore();
-  });
+  const focus = state.pres ? state.pres.focus : null;
+  if (state.phase === "presentation" && state.pres) {
+    state.pres.dark += (0.5 - state.pres.dark) * 0.08;
+    state.pres.spot += ((focus ? 1 : 0) - state.pres.spot) * 0.1;
+    ctx.fillStyle = `rgba(0, 0, 0, ${state.pres.dark})`;
+    ctx.fillRect(-WORLD_W, -WORLD_H, WORLD_W * 3, WORLD_H * 3);
+    if (focus) drawSpotlight(focus, state.pres.spot);
+  }
 
-  state.p1.draw(ctx);
-  state.p2.draw(ctx);
+  state.hazards.forEach(drawHazard);
+
+  state.p1.draw(ctx, focus && focus !== state.p1 ? 0.3 : 1);
+  state.p2.draw(ctx, focus && focus !== state.p2 ? 0.3 : 1);
   state.projectiles.forEach(drawProjectile);
 
-  // Sparks direccionales
-  state.sparks = state.sparks.filter((s) => {
-    s.x += s.vx; s.y += s.vy; s.vx *= 0.88; s.vy *= 0.88; s.life--;
-    ctx.strokeStyle = s.color; ctx.lineWidth = 3.5;
-    ctx.beginPath(); ctx.moveTo(s.x, s.y); ctx.lineTo(s.x - s.vx * 1.8, s.y - s.vy * 1.8); ctx.stroke();
-    return s.life > 0;
+  state.sparks.forEach((sp) => {
+    ctx.strokeStyle = sp.color; ctx.lineWidth = 3.5;
+    ctx.beginPath(); ctx.moveTo(sp.x, sp.y); ctx.lineTo(sp.x - sp.vx * 1.8, sp.y - sp.vy * 1.8); ctx.stroke();
   });
 
-  state.particles = state.particles.filter((pt) => {
-    pt.x += pt.vx; pt.y += pt.vy; pt.life--;
+  state.particles.forEach((pt) => {
     ctx.fillStyle = pt.color;
     ctx.fillRect(pt.x, pt.y, pt.size, pt.size);
-    return pt.life > 0;
   });
 
-  state.texts = state.texts.filter((t) => {
-    t.y -= 1.3; t.life--;
-    ctx.font = "900 23px system-ui"; ctx.textAlign = "center";
+  ctx.font = "900 23px system-ui"; ctx.textAlign = "center";
+  state.texts.forEach((t) => {
     ctx.fillStyle = "#000"; ctx.fillText(t.text, t.x + 2, t.y + 2);
     ctx.fillStyle = t.color; ctx.fillText(t.text, t.x, t.y);
-    return t.life > 0;
   });
 
   ctx.restore();
+
+  // Capas en espacio de pantalla: viñeta de cámara lenta y destello de impacto
+  if (state.slowMoTimer > 0 || state.impactSlowTimer > 0) {
+    const strength = state.impactSlowTimer > 0 ? 1 : Math.min(1, state.slowMoTimer / 12);
+    drawVignette(state.slowMoColor || "#ffffff", strength);
+  }
+  if (state.flashTimer > 0) {
+    ctx.fillStyle = `rgba(255, 255, 255, ${Math.min(0.9, state.flashTimer * 0.3)})`;
+    ctx.fillRect(0, 0, WORLD_W, WORLD_H);
+  }
+}
+
+function loop() {
+  gameLoopId = requestAnimationFrame(loop);
+  if (!state) return;
+  if (state.flashTimer > 0) state.flashTimer--;
+
+  // Cinemática Super Flash (congela el combate, zoom al atacante y retrato)
+  if (state.superFreeze > 0) {
+    state.superFreeze--;
+    renderSuperFreeze();
+    if (state.superFreeze === 0) {
+      document.getElementById("super-banner").classList.add("hidden");
+      const f = state.pendingSpecialFighter;
+      if (f) {
+        f.executeUniqueSpecial();
+        state.pendingSpecialFighter = null;
+        // Ejecución del especial en cámara lenta muy notoria
+        state.slowMoTimer = 75;
+        state.timeScale = 0.35;
+        state.slowMoColor = f.data.accentColor;
+        state.simAcc = 0;
+      }
+    }
+    return;
+  }
+
+  if (state.hitstop > 0) {
+    state.hitstop--;
+  } else {
+    // Acumulador: la física avanza a timeScale mientras el render sigue a 60 FPS
+    state.simAcc += state.timeScale;
+    let steps = 0;
+    while (state && state.simAcc >= 1 && steps < 3) {
+      state.simAcc -= 1;
+      simulateStep();
+      steps++;
+    }
+    if (!state) return;
+    if (state.impactSlowTimer > 0) {
+      state.impactSlowTimer--;
+      if (state.impactSlowTimer === 0) {
+        state.impactPoint = null;
+        state.timeScale = state.slowMoTimer > 0 ? 0.35 : 1;
+      }
+    } else if (state.slowMoTimer > 0) {
+      state.slowMoTimer--;
+      if (state.slowMoTimer === 0) state.timeScale = 1;
+    }
+  }
+
+  updateHUD();
+  render();
 }
 
 // =========================================================
@@ -1765,6 +2348,11 @@ const keyMap = {
 
 window.addEventListener("keydown", (e) => {
   if (e.repeat) return;
+  if (state && state.phase === "presentation" && (e.code === "Space" || e.code === "Enter")) {
+    e.preventDefault();
+    skipPresentation();
+    return;
+  }
   const act = keyMap[e.code];
   if (act) {
     if (e.code === "Space") e.preventDefault();

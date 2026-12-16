@@ -7,10 +7,15 @@
   padding: 0;
 }
 
+:root {
+  /* Altura real visible; game.js la actualiza con visualViewport (barras de Chrome) */
+  --app-h: 100dvh;
+}
+
 html, body {
   width: 100%;
-  height: 100vh;
-  height: 100dvh;
+  height: var(--app-h, 100dvh);
+  max-height: var(--app-h, 100dvh);
   overflow: hidden;
   background: #0b0d17;
   color: #fff;
@@ -20,9 +25,10 @@ html, body {
 
 .screen {
   display: none;
-  width: 100vw;
-  height: 100vh;
-  height: 100dvh;
+  width: 100%;
+  height: var(--app-h, 100dvh);
+  max-height: var(--app-h, 100dvh);
+  overflow: hidden;
   position: relative;
 }
 
@@ -57,9 +63,9 @@ html, body {
 /* Pantalla de selección */
 #select-screen {
   background: radial-gradient(circle at top, #1f2544, #0b0d17 78%);
-  padding: 8px max(14px, env(safe-area-inset-left)) 8px max(14px, env(safe-area-inset-right));
+  padding: min(8px, calc(var(--app-h, 100dvh) * 0.014)) max(14px, env(safe-area-inset-left)) min(8px, calc(var(--app-h, 100dvh) * 0.014)) max(14px, env(safe-area-inset-right));
   justify-content: space-between;
-  gap: 6px;
+  gap: min(6px, calc(var(--app-h, 100dvh) * 0.012));
 }
 
 .select-header {
@@ -71,7 +77,7 @@ html, body {
 }
 
 .header-left h1 {
-  font-size: clamp(1rem, 2.5vw, 1.75rem);
+  font-size: clamp(0.85rem, min(2.5vw, calc(var(--app-h, 100dvh) * 0.048)), 1.75rem);
   letter-spacing: 2px;
   font-style: italic;
   color: #ffb703;
@@ -80,7 +86,7 @@ html, body {
 }
 
 #select-subtitle {
-  font-size: clamp(0.7rem, 1.3vw, 0.85rem);
+  font-size: clamp(0.62rem, min(1.3vw, calc(var(--app-h, 100dvh) * 0.026)), 0.85rem);
   color: #a8dadc;
   font-weight: 600;
 }
@@ -127,21 +133,31 @@ html, body {
   font-size: 0.95rem;
 }
 
+.btn-fs.active, .btn-mini.active {
+  background: #ffb703;
+  color: #0b0d17;
+  border-color: #ffb703;
+}
+
 .roster-grid {
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 7px;
-  overflow-y: auto;
+  grid-template-rows: repeat(2, minmax(0, 1fr));
+  gap: min(7px, calc(var(--app-h, 100dvh) * 0.013));
+  overflow: hidden;
   padding: 2px;
-  align-content: center;
+  align-content: stretch;
   flex: 1;
+  min-height: 0;
 }
 
 .char-card {
   background: rgba(255, 255, 255, 0.06);
   border: 2px solid rgba(255, 255, 255, 0.14);
   border-radius: 10px;
-  padding: 5px 4px;
+  padding: min(5px, calc(var(--app-h, 100dvh) * 0.009)) 4px;
+  min-height: 0;
+  overflow: hidden;
   text-align: center;
   cursor: pointer;
   display: flex;
@@ -166,8 +182,9 @@ html, body {
 }
 
 .char-avatar {
-  width: clamp(42px, 7.2vh, 68px);
-  height: clamp(42px, 7.2vh, 68px);
+  width: clamp(30px, calc(var(--app-h, 100dvh) * 0.125), 70px);
+  height: clamp(30px, calc(var(--app-h, 100dvh) * 0.125), 70px);
+  flex-shrink: 0;
   border-radius: 50%;
   object-fit: cover;
   object-position: top center;
@@ -178,19 +195,19 @@ html, body {
 
 .char-name {
   font-weight: 900;
-  font-size: clamp(0.66rem, 1.25vw, 0.84rem);
+  font-size: clamp(0.56rem, min(1.25vw, calc(var(--app-h, 100dvh) * 0.025)), 0.84rem);
   text-transform: uppercase;
   line-height: 1.1;
 }
 
 .char-nick {
-  font-size: clamp(0.56rem, 1vw, 0.7rem);
+  font-size: clamp(0.5rem, min(1vw, calc(var(--app-h, 100dvh) * 0.02)), 0.7rem);
   color: #ffb703;
   font-style: italic;
 }
 
 .char-special {
-  font-size: clamp(0.52rem, 0.9vw, 0.64rem);
+  font-size: clamp(0.46rem, min(0.9vw, calc(var(--app-h, 100dvh) * 0.018)), 0.64rem);
   color: #a8dadc;
   margin-top: 1px;
   white-space: nowrap;
@@ -204,7 +221,7 @@ html, body {
   justify-content: space-between;
   align-items: center;
   background: rgba(0, 0, 0, 0.45);
-  padding: 7px 14px;
+  padding: min(7px, calc(var(--app-h, 100dvh) * 0.012)) 14px;
   border-radius: 10px;
   flex-shrink: 0;
   gap: 10px;
@@ -225,7 +242,7 @@ html, body {
 .footer-btns { display: flex; gap: 8px; }
 
 .btn-primary, .btn-secondary {
-  padding: 8px 15px;
+  padding: min(8px, calc(var(--app-h, 100dvh) * 0.016)) 15px;
   border: none;
   border-radius: 8px;
   font-weight: 800;
@@ -250,10 +267,15 @@ html, body {
 }
 
 #game-canvas {
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
+  /* Encaja entero (suelo y HUD incluidos) aunque Chrome muestre sus barras */
   display: block;
+  width: min(100%, calc(var(--app-h, 100dvh) * 16 / 9));
+  height: auto;
+  max-width: 100%;
+  max-height: 100%;
+  aspect-ratio: 16 / 9;
+  object-fit: contain;
+  margin: auto;
 }
 
 /* HUD */
@@ -506,13 +528,13 @@ html, body {
 
 .action-pad {
   display: grid;
-  grid-template-columns: repeat(3, 56px);
-  gap: 7px;
+  grid-template-columns: repeat(3, clamp(40px, calc(var(--app-h, 100dvh) * 0.13), 56px));
+  gap: min(7px, calc(var(--app-h, 100dvh) * 0.014));
 }
 
 .ctrl-btn {
-  width: 54px;
-  height: 54px;
+  width: clamp(40px, calc(var(--app-h, 100dvh) * 0.125), 54px);
+  height: clamp(40px, calc(var(--app-h, 100dvh) * 0.125), 54px);
   border-radius: 50%;
   border: 2px solid rgba(255, 255, 255, 0.45);
   background: rgba(15, 20, 35, 0.56);
@@ -523,7 +545,16 @@ html, body {
   touch-action: none;
 }
 
-.ctrl-btn.small { width: 44px; height: 44px; }
+.ctrl-btn.small {
+  width: clamp(32px, calc(var(--app-h, 100dvh) * 0.1), 44px);
+  height: clamp(32px, calc(var(--app-h, 100dvh) * 0.1), 44px);
+}
+
+/* En PC (ratón y teclado) los botones táctiles van ocultos; 🎮 los fuerza */
+@media (hover: hover) and (pointer: fine) {
+  .touch-controls { display: none; }
+  .touch-controls.force-show { display: flex; }
+}
 .ctrl-btn.pressed { transform: scale(0.9); background: rgba(255, 255, 255, 0.35); }
 
 .btn-punch { border-color: #ffb703; }
@@ -573,3 +604,87 @@ html, body {
 
 .winner-sub { font-size: 1rem; color: #a8dadc; font-style: italic; }
 .overlay-actions { display: flex; gap: 14px; margin-top: 6px; }
+
+
+/* Presentación de luchadores (estilo UFC) */
+.intro-card {
+  --intro-accent: #e63946;
+  position: absolute;
+  bottom: 13%;
+  left: 50%;
+  transform: translateX(-50%) skewX(-8deg);
+  min-width: 48%;
+  padding: clamp(6px, 1.4vh, 12px) clamp(26px, 5vw, 60px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  background: linear-gradient(90deg, rgba(11, 13, 23, 0) 0%, rgba(11, 13, 23, 0.92) 14%, rgba(11, 13, 23, 0.92) 86%, rgba(11, 13, 23, 0) 100%);
+  border-top: 3px solid var(--intro-accent);
+  border-bottom: 3px solid var(--intro-accent);
+  box-shadow: 0 0 36px rgba(0, 0, 0, 0.7);
+  z-index: 24;
+  pointer-events: none;
+  animation: introIn 0.38s cubic-bezier(0.2, 0.9, 0.25, 1.2);
+}
+
+.intro-card.left { transform: translateX(-50%) skewX(-8deg); }
+.intro-card.right { transform: translateX(-50%) skewX(8deg); }
+
+.intro-label {
+  font-size: clamp(0.6rem, 1.4vw, 0.85rem);
+  font-weight: 800;
+  letter-spacing: 4px;
+  color: var(--intro-accent);
+  text-shadow: 0 0 12px var(--intro-accent);
+}
+
+.intro-name {
+  font-size: clamp(1.6rem, 5.2vw, 3.4rem);
+  font-weight: 900;
+  font-style: italic;
+  line-height: 1;
+  color: #fff;
+  letter-spacing: 2px;
+  text-shadow: 0 4px 18px rgba(0, 0, 0, 0.9), 0 0 26px var(--intro-accent);
+}
+
+.intro-nick {
+  font-size: clamp(0.8rem, 2vw, 1.25rem);
+  font-weight: 800;
+  font-style: italic;
+  color: #ffb703;
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.9);
+}
+
+@keyframes introIn {
+  from { opacity: 0; transform: translateX(-50%) skewX(-8deg) scale(0.6); }
+  to { opacity: 1; }
+}
+
+.skip-hint {
+  position: absolute;
+  bottom: max(8px, env(safe-area-inset-bottom));
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: clamp(0.58rem, 1.2vw, 0.72rem);
+  font-weight: 700;
+  letter-spacing: 2px;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.55);
+  z-index: 24;
+  pointer-events: none;
+  animation: skipBlink 1.4s infinite ease-in-out;
+}
+
+@keyframes skipBlink {
+  0%, 100% { opacity: 0.35; }
+  50% { opacity: 0.9; }
+}
+
+/* Pantallas muy bajas (Chrome con marcadores, móvil horizontal con barra de URL) */
+@media (max-height: 360px) {
+  .char-special { display: none; }
+  .select-header { gap: 6px; }
+  .hud-mini-btns .btn-mini { height: 20px; }
+}
