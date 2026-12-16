@@ -25,8 +25,18 @@
   <!-- Pantalla de selección de luchadores -->
   <div id="select-screen" class="screen active">
     <header class="select-header">
-      <h1>FIGHT A TRONKI</h1>
-      <p id="select-subtitle">ELIGE A TU LUCHADOR (J1)</p>
+      <div class="header-left">
+        <h1>FIGHT A TRONKI</h1>
+        <p id="select-subtitle">ELIGE A TU LUCHADOR (J1)</p>
+      </div>
+      <div class="header-controls">
+        <div class="diff-group" role="group" aria-label="Dificultad">
+          <button class="diff-btn" data-diff="easy">FÁCIL</button>
+          <button class="diff-btn active" data-diff="normal">NORMAL</button>
+          <button class="diff-btn" data-diff="hard">DIFÍCIL</button>
+        </div>
+        <button class="btn-mute" id="btn-mute-select" title="Sonido">🔊</button>
+      </div>
     </header>
 
     <div id="roster-grid" class="roster-grid"></div>
@@ -69,7 +79,10 @@
         <div class="timer-box">
           <span id="hud-timer">99</span>
         </div>
-        <button id="btn-exit-match" class="btn-exit" title="Volver al selector">✕</button>
+        <div class="hud-mini-btns">
+          <button id="btn-mute-fight" class="btn-mini" title="Sonido">🔊</button>
+          <button id="btn-exit-match" class="btn-mini" title="Volver al selector">✕</button>
+        </div>
       </div>
 
       <div class="fighter-hud right">
@@ -90,13 +103,32 @@
       </div>
     </div>
 
-    <!-- Banner central -->
+    <!-- Contadores de combo -->
+    <div id="combo-p1" class="combo-badge left hidden">
+      <span class="combo-hits">2 HITS!</span>
+      <span class="combo-dmg">18 DMG</span>
+    </div>
+    <div id="combo-p2" class="combo-badge right hidden">
+      <span class="combo-hits">2 HITS!</span>
+      <span class="combo-dmg">18 DMG</span>
+    </div>
+
+    <!-- Banner cinematográfico Super Flash -->
+    <div id="super-banner" class="super-banner hidden">
+      <img id="super-portrait" class="super-portrait" src="" alt="" />
+      <div class="super-text-box">
+        <span id="super-char-name" class="super-char-name">LUCHADOR</span>
+        <span id="super-move-name" class="super-move-name">ATAQUE ESPECIAL</span>
+      </div>
+    </div>
+
+    <!-- Anuncios centrales -->
     <div id="announcement" class="announcement"></div>
 
     <!-- Canvas del combate -->
     <canvas id="game-canvas" width="960" height="540"></canvas>
 
-    <!-- Controles táctiles para móvil -->
+    <!-- Controles táctiles -->
     <div class="touch-controls">
       <div class="dpad">
         <button class="ctrl-btn" data-action="left">◀</button>
@@ -110,6 +142,8 @@
       <div class="action-pad">
         <button class="ctrl-btn btn-punch" data-action="punch">PUÑO</button>
         <button class="ctrl-btn btn-kick" data-action="kick">PATADA</button>
+        <button class="ctrl-btn btn-grab" data-action="grab">AGARRE</button>
+        <button class="ctrl-btn btn-dash" data-action="dash">DASH</button>
         <button class="ctrl-btn btn-block" data-action="block">BLOQ</button>
         <button id="btn-touch-special" class="ctrl-btn btn-special" data-action="special">SUPER</button>
       </div>

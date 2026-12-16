@@ -1,5 +1,5 @@
-const CACHE_NAME = "fight-a-tronki-v3";
-const ASSETS = [
+const CACHE_NAME = "fight-a-tronki-v4";
+const CORE_ASSETS = [
   "./",
   "./index.html",
   "./style.css",
@@ -20,7 +20,9 @@ const ASSETS = [
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(ASSETS)).catch(() => {})
+    caches.open(CACHE_NAME).then((cache) =>
+      Promise.allSettled(CORE_ASSETS.map((url) => cache.add(url)))
+    )
   );
   self.skipWaiting();
 });
@@ -34,13 +36,16 @@ self.addEventListener("activate", (event) => {
   self.clients.claim();
 });
 
-// Network-first para ver cambios al instante en pruebas; caché como respaldo offline
+// Network-first + caché dinámico automático para assets/audio/*.mp3
 self.addEventListener("fetch", (event) => {
+  if (event.request.method !== "GET") return;
   event.respondWith(
     fetch(event.request)
       .then((res) => {
-        const clone = res.clone();
-        caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
+        if (res && res.status === 200) {
+          const clone = res.clone();
+          caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
+        }
         return res;
       })
       .catch(() => caches.match(event.request))
